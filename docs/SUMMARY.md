@@ -2,6 +2,7 @@
 
 [Skill BOM CLI：使用与实现](README.md)
 
+- [能力介绍](00-capability/README.md)
 - [入门](01-getting-started/README.md)
   - [安装 CLI](01-getting-started/01-installation.md)
   - [首个锁文件与安装](01-getting-started/02-first-lock.md)
