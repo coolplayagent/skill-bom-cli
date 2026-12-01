@@ -70,6 +70,6 @@ package = "@example/text-summarizer"
 
 `skills: []` 明确声明没有依赖。若既无 `skill.toml` 又无 YAML 列表，普通模式标记为未知，`--strict-metadata` 要求完整的补充声明。`skill.toml` 只包含包信息时可以配合 YAML 列表使用。若同时提供非空 `[dependencies]` 和 YAML 列表，两处的依赖名称、来源身份及解析后的 SemVer 比较条件必须一致，比较条件的顺序可以不同。
 
-部分 Agent Skills 客户端只接受字符串类型的 `metadata` 值。面向这些客户端的包可在 `skill.toml` 中声明依赖。skill-bom 将原有的字符串 `metadata.dependencies` 视为普通元数据。结构化声明要求 `dependencies` 和每个 `skills` 条目使用 YAML 映射。`metadata` 下的自定义字段保留原有类型，支持映射、列表和标量。
+部分 Agent Skills 客户端只接受字符串类型的 `metadata` 值。面向这些客户端的包可在 `skill.toml` 中声明依赖。skill-bom 将原有的字符串 `metadata.dependencies` 视为普通元数据。结构化声明要求 `dependencies` 和每个 `skills` 条目使用 YAML 映射。`metadata` 下的自定义字段保留原有类型，支持映射、列表和标量。`metadata.version` 始终要求字符串，包括没有依赖声明的 Skill。
 
 [上一篇：使用指南目录](README.md) · [下一篇：版本解析](02-resolution.md)

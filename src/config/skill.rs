@@ -91,6 +91,12 @@ pub fn parse(bytes: &[u8]) -> Result<SkillFrontmatter> {
             );
         }
     }
+    if value
+        .pointer("/metadata/version")
+        .is_some_and(|version| !version.is_string())
+    {
+        return fail("SKILL_FORMAT", "metadata.version must be a string");
+    }
     if let Some(dependencies) = value.pointer("/metadata/dependencies")
         && !dependencies.is_string()
     {
