@@ -109,7 +109,18 @@ pub fn spdx(bom: &Bom) -> Result<Value> {
             json!({"spdxElementId":a,"relationshipType":"DEPENDS_ON","relatedSpdxElement":b}),
         );
     }
-    let value = json!({"spdxVersion":"SPDX-2.3","dataLicense":"CC0-1.0","SPDXID":"SPDXRef-DOCUMENT","name":format!("{} Skill BOM ({})",bom.project,bom.view),"documentNamespace":format!("https://spdx.org/spdxdocs/skill-bom-{}-{}",bom.lock_digest,digest(format!("{}:{}",bom.generated_at,bom.view).as_bytes())),"creationInfo":{"creators":[format!("Tool: {}",bom.generator)],"created":bom.generated_at},"comment":serde_json::to_string(&json!({"view":bom.view,"verification":bom.verification,"manifestDigest":bom.manifest_digest,"lockDigest":bom.lock_digest}))?,"packages":packages,"relationships":relationships});
+    let document_digest = json_digest(&(
+        &bom.project,
+        &bom.generated_at,
+        &bom.view,
+        &bom.generator,
+        &bom.verification,
+    ))?;
+    let namespace = format!(
+        "https://spdx.org/spdxdocs/skill-bom-{}-{document_digest}",
+        bom.lock_digest
+    );
+    let value = json!({"spdxVersion":"SPDX-2.3","dataLicense":"CC0-1.0","SPDXID":"SPDXRef-DOCUMENT","name":format!("{} Skill BOM ({})",bom.project,bom.view),"documentNamespace":namespace,"creationInfo":{"creators":[format!("Tool: {}",bom.generator)],"created":bom.generated_at},"comment":serde_json::to_string(&json!({"view":bom.view,"verification":bom.verification,"manifestDigest":bom.manifest_digest,"lockDigest":bom.lock_digest}))?,"packages":packages,"relationships":relationships});
     validate_references(&value)?;
     Ok(value)
 }

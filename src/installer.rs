@@ -29,6 +29,13 @@ pub struct Change {
     pub action: String,
     pub package: String,
 }
+
+impl Change {
+    fn creates_directory(&self) -> bool {
+        matches!(self.action.as_str(), "add" | "restore")
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
@@ -146,14 +153,9 @@ fn verify_content(target: &Path, state: &Installed, current: &Lock) -> Result<Ve
     for (id, p) in &state.lock.packages {
         let path = target.join(&p.directory);
         let status = match store::inventory(&path) {
-            Ok(files)
-                if store::tree_digest(&files).is_ok_and(|hash| hash == p.tree_sha256)
-                    && store::same_files(&files, &p.files) =>
-            {
-                "verified"
-            }
+            Ok(files) if store::matches_tree(&files, p) => "verified",
             Ok(_) => "modified",
-            Err(_) if !path.exists() => "missing",
+            Err(_) if is_missing(&path) => "missing",
             Err(_) => "unreadable_or_unsafe",
         };
         result.packages.insert(id.clone(), status.into());
@@ -176,11 +178,21 @@ fn verify_content(target: &Path, state: &Installed, current: &Lock) -> Result<Ve
     }
     Ok(result)
 }
+
+fn is_missing(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
 pub fn plan(target: &Path, owner: &str, lock: &Lock) -> Result<Plan> {
     let old = read(target, owner)?;
-    plan_against(target, lock, old.as_ref())
+    plan_against(target, lock, old.as_ref(), None)
 }
-fn plan_against(target: &Path, lock: &Lock, old: Option<&Installed>) -> Result<Plan> {
+fn plan_against(
+    target: &Path,
+    lock: &Lock,
+    old: Option<&Installed>,
+    local_lock: Option<&Lock>,
+) -> Result<Plan> {
     lock.validate()?;
     let mut plan = Plan {
         changes: vec![],
@@ -207,9 +219,27 @@ fn plan_against(target: &Path, lock: &Lock, old: Option<&Installed>) -> Result<P
             existing.insert(directory_key(&name), name);
         }
     }
+    let mut allowed_missing = BTreeSet::new();
     for (name, (id, p)) in &desired {
-        if let Some((_, before)) = previous.get(name) {
-            if p.tree_sha256 != before.tree_sha256 || !store::same_files(&p.files, &before.files) {
+        if let Some((previous_id, before)) = previous.get(name) {
+            let content_changed =
+                p.tree_sha256 != before.tree_sha256 || !store::same_files(&p.files, &before.files);
+            let restore = local_lock.is_some_and(|lock| lock.packages.contains_key(*id));
+            // Retained dependencies of other roots may be absent until their own install runs.
+            if local_lock.is_some()
+                && (restore || (*id == *previous_id && !content_changed))
+                && !existing.contains_key(&directory_key(name))
+                && is_missing(&target.join(name))
+            {
+                if restore {
+                    plan.changes.push(Change {
+                        directory: (*name).into(),
+                        action: "restore".into(),
+                        package: (*id).clone(),
+                    });
+                }
+                allowed_missing.insert(previous_id.as_str());
+            } else if content_changed {
                 plan.changes.push(Change {
                     directory: (*name).into(),
                     action: "replace".into(),
@@ -239,7 +269,7 @@ fn plan_against(target: &Path, lock: &Lock, old: Option<&Installed>) -> Result<P
     if let Some(old) = &old {
         let status = verify_content(target, old, &old.lock)?;
         for (id, s) in status.packages {
-            if s != "verified" {
+            if s != "verified" && !(s == "missing" && allowed_missing.contains(id.as_str())) {
                 plan.conflicts.push(format!(
                     "Managed package {id} is {s}; preserve or restore local changes first"
                 ));
@@ -386,7 +416,7 @@ fn apply(
             crate::process::check_interrupt()?;
             hook("before", index)?;
             let path = target.join(&change.directory);
-            if change.action != "add" {
+            if !change.creates_directory() {
                 std::fs::rename(&path, txn.join("backup").join(&change.directory))?;
                 paths::sync_dir(target)?;
             }
@@ -432,7 +462,8 @@ fn validate_journal(j: &Journal, owner: &str) -> Result<()> {
     for c in &j.changes {
         if !deployment_name(&c.directory)
             || !names.insert(directory_key(&c.directory))
-            || !["add", "replace", "remove"].contains(&c.action.as_str())
+            || !["add", "replace", "remove", "restore"].contains(&c.action.as_str())
+            || (c.action == "restore" && owner != local::OWNER)
         {
             return fail("TRANSACTION_INVALID", "Invalid transaction operation");
         }
@@ -482,7 +513,7 @@ fn rollback(target: &Path, j: &Journal) -> Result<()> {
                 std::fs::remove_dir_all(&target_path)?;
             }
             std::fs::rename(backup, target_path)?;
-        } else if c.action == "add" && !staged.exists() && target_path.exists() {
+        } else if c.creates_directory() && !staged.exists() && target_path.exists() {
             std::fs::remove_dir_all(target_path)?;
         }
     }

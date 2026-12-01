@@ -1,5 +1,5 @@
 //! Additive installation of dependency graphs beside existing local Skills.
-use super::{Installed, Plan, TargetGuard, apply, control, plan, plan_against};
+use super::{Installed, Plan, TargetGuard, apply, control, plan_against, read};
 use crate::{domain::*, store};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -104,19 +104,26 @@ fn reachable<'a>(
     Ok(packages)
 }
 
-pub struct Prepared {
+pub struct Prepared<'a> {
     pub plan: Plan,
     record: Option<Installed>,
+    local_lock: &'a Lock,
 }
 
-impl Prepared {
+impl Prepared<'_> {
     pub fn needs_commit(&self) -> bool {
         self.record.is_some()
     }
 
     pub fn deploy(self, target: &Path, cache: &store::Store, _guard: &TargetGuard) -> Result<Plan> {
         if let Some(record) = self.record {
-            let current = plan(target, OWNER, &record.lock)?;
+            let previous = read(target, OWNER)?;
+            let current = plan_against(
+                target,
+                &record.lock,
+                previous.as_ref(),
+                Some(self.local_lock),
+            )?;
             apply(target, record, current, cache, |_, _| Ok(()))
         } else {
             Ok(self.plan)
@@ -249,7 +256,7 @@ impl<'a> Installation<'a> {
         }
     }
 
-    pub fn prepare(&self, target: &Path, lock: &Lock) -> Result<Prepared> {
+    pub fn prepare<'b>(&self, target: &Path, lock: &'b Lock) -> Result<Prepared<'b>> {
         let conflicts = self.conflicts(lock);
         if !conflicts.is_empty() {
             return Ok(Prepared {
@@ -258,6 +265,7 @@ impl<'a> Installation<'a> {
                     changes: vec![],
                 },
                 record: None,
+                local_lock: lock,
             });
         }
         let mut roots = self
@@ -292,7 +300,7 @@ impl<'a> Installation<'a> {
                 packages.insert(id.clone(), package.clone());
             }
         }
-        prepare(target, self.previous, roots, packages)
+        prepare(target, self.previous, roots, packages, lock)
     }
 }
 
@@ -306,12 +314,13 @@ fn same_pin(before: &LockedPackage, after: &LockedPackage) -> bool {
         && before.metadata.metadata_digest == after.metadata.metadata_digest
 }
 
-fn prepare(
+fn prepare<'a>(
     target: &Path,
     previous: Option<&Installed>,
     roots: BTreeMap<String, LocalRoot>,
     packages: BTreeMap<String, LockedPackage>,
-) -> Result<Prepared> {
+    local_lock: &'a Lock,
+) -> Result<Prepared<'a>> {
     let aggregate = Lock {
         schema_version: SCHEMA,
         resolver_version: RESOLVER.into(),
@@ -330,10 +339,10 @@ fn prepare(
             .collect(),
         packages,
     };
-    let plan = plan_against(target, &aggregate, previous)?;
+    let plan = plan_against(target, &aggregate, previous, Some(local_lock))?;
     let digest = json_digest(&aggregate)?;
     let record = if !plan.conflicts.is_empty()
-        || previous.is_some_and(|state| state.lock_digest == digest)
+        || (plan.changes.is_empty() && previous.is_some_and(|state| state.lock_digest == digest))
     {
         None
     } else {
@@ -347,5 +356,9 @@ fn prepare(
         super::validate_record(&state, OWNER)?;
         Some(state)
     };
-    Ok(Prepared { plan, record })
+    Ok(Prepared {
+        plan,
+        record,
+        local_lock,
+    })
 }

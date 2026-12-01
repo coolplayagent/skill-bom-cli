@@ -250,6 +250,7 @@ pub(super) fn run(cli: &Cli, directory: &Path, action: Action) -> Result<Output>
         pinned
     } else {
         let mut rejected = None;
+        provider.use_installed_content(target);
         let result = Resolver::new(
             &manifest,
             &mut provider,
@@ -289,28 +290,30 @@ pub(super) fn run(cli: &Cli, directory: &Path, action: Action) -> Result<Output>
     }
     report_warnings(&lock, cli.offline);
     let prepared = installation.prepare(target, &lock)?;
-    if reused && prepared.plan.conflicts.is_empty() {
-        lock.check_skill_dependencies(&skill.name, &lock.roots, &skill)?;
-        for (id, package) in &lock.packages {
-            let root = target.join(&package.directory);
-            let installed = store::validate_skill(&root, package)?;
-            lock.check_skill_dependencies(id, &package.dependencies, &installed)?;
-        }
-    }
-    let additions: BTreeSet<_> = prepared
-        .plan
-        .changes
-        .iter()
-        .map(|change| change.package.as_str())
-        .collect();
-    if locked {
-        if prepared.plan.conflicts.is_empty() {
+    if prepared.plan.conflicts.is_empty() {
+        let additions: BTreeSet<_> = prepared
+            .plan
+            .changes
+            .iter()
+            .filter(|change| change.action != "remove")
+            .map(|change| change.package.as_str())
+            .collect();
+        if locked {
             verify_locked_packages(&manifest, &lock, target, &additions, &mut provider)?;
-        }
-    } else {
-        for (id, p) in &lock.packages {
-            if additions.contains(id.as_str()) {
-                provider.ensure(p)?;
+        } else {
+            if reused {
+                lock.check_skill_dependencies(&skill.name, &lock.roots, &skill)?;
+            }
+            for (id, package) in &lock.packages {
+                let root = if additions.contains(id.as_str()) {
+                    provider.ensure(package)?
+                } else {
+                    target.join(&package.directory)
+                };
+                if reused {
+                    let installed = store::validate_skill(&root, package)?;
+                    lock.check_skill_dependencies(id, &package.dependencies, &installed)?;
+                }
             }
         }
     }

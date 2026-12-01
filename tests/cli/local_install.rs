@@ -1,4 +1,4 @@
-use super::{json, local_skill, run, validate_spdx};
+use super::{command, json, local_skill, run, validate_spdx};
 use crate::common::{
     archive,
     http::{Reply, Server},
@@ -136,11 +136,48 @@ fn standalone_lock_pins_transitive_content_without_deploying() {
     );
     assert_eq!(std::fs::read(state).unwrap(), installed);
     assert_eq!(std::fs::read(lock_path).unwrap(), original);
+    for locked in [false, true] {
+        let tokenizer = reader.path().join("tokenizer");
+        let entry = std::fs::read(tokenizer.join("SKILL.md")).unwrap();
+        std::fs::remove_dir_all(&tokenizer).unwrap();
+        let mut args = vec!["install-deps", "review", "--offline", "--format", "json"];
+        if locked {
+            args.push("--locked");
+        }
+        args.push("--dry-run");
+        let preview = json(run(reader.path(), &args), 0);
+        assert_eq!(preview["changes"].as_array().unwrap().len(), 1);
+        assert_eq!(preview["changes"][0]["directory"], "tokenizer");
+        assert_eq!(preview["changes"][0]["action"], "restore");
+        assert!(!tokenizer.exists());
+        args.pop();
+        assert_eq!(
+            json(run(reader.path(), &args), 0)["changes"],
+            preview["changes"]
+        );
+        assert_eq!(std::fs::read(tokenizer.join("SKILL.md")).unwrap(), entry);
+        assert_eq!(
+            std::fs::read(reader.path().join(".skill-bom/state.json")).unwrap(),
+            installed
+        );
+        let declaration = tokenizer.join("skill.toml");
+        let bytes = std::fs::read(&declaration).unwrap();
+        std::fs::remove_file(&declaration).unwrap();
+        let blocked = json(run(reader.path(), &args), 1);
+        assert!(
+            blocked["conflicts"][0]
+                .as_str()
+                .unwrap()
+                .contains("modified")
+        );
+        assert!(!declaration.exists());
+        std::fs::write(declaration, bytes).unwrap();
+    }
     assert_eq!(server.requests.load(Ordering::SeqCst), requests + 2);
 }
 
-fn assert_standalone_bom(root: &Path, lock: &[u8]) {
-    let lock: serde_json::Value = serde_json::from_slice(lock).unwrap();
+fn assert_standalone_bom(root: &Path, lock_bytes: &[u8]) {
+    let lock: serde_json::Value = serde_json::from_slice(lock_bytes).unwrap();
     let native = json(
         run(root, &["bom", "--skill", "review", "--format", "json"]),
         0,
@@ -153,24 +190,34 @@ fn assert_standalone_bom(root: &Path, lock: &[u8]) {
     assert_eq!(native["remote_status_refreshed"], false);
     assert!(native["verification"].is_null());
 
-    let spdx = json(
-        run(
-            root,
-            &[
-                "bom",
-                "--skill",
-                "review",
-                "--from",
-                "lock",
-                "--format",
-                "spdx-json",
-                "--timestamp",
-                "2026-01-01T00:00:00Z",
-            ],
-        ),
-        0,
-    );
+    let export_spdx = |name| {
+        json(
+            run(
+                root,
+                &[
+                    "bom",
+                    "--skill",
+                    name,
+                    "--from",
+                    "lock",
+                    "--format",
+                    "spdx-json",
+                    "--timestamp",
+                    "2026-01-01T00:00:00Z",
+                ],
+            ),
+            0,
+        )
+    };
+    let spdx = export_spdx("review");
     validate_spdx(&spdx);
+    assert_eq!(export_spdx("review"), spdx);
+    let sibling = local_skill(root, "another-review");
+    std::fs::write(sibling.join("skill.lock"), lock_bytes).unwrap();
+    let renamed = export_spdx("another-review");
+    validate_spdx(&renamed);
+    assert_eq!(renamed["packages"][0]["name"], "another-review");
+    assert_ne!(renamed["documentNamespace"], spdx["documentNamespace"]);
     assert_eq!(spdx["spdxVersion"], "SPDX-2.3");
     assert_eq!(spdx["creationInfo"]["created"], "2026-01-01T00:00:00Z");
     let packages = spdx["packages"].as_array().unwrap();
@@ -301,10 +348,33 @@ fn install_deps_deploys_siblings_and_keeps_shared_pins() {
     let repeat = json(invoke(&review, &["--offline"]), 0);
     assert_eq!(repeat["packages"][0]["action"], "reuse");
     assert_eq!(std::fs::read(&state).unwrap(), pinned);
-    assert_eq!(
-        json(invoke(&other, &["--offline"]), 0)["changes"],
-        serde_json::json!([])
+    let cold_home = cwd.path().join("cold-home");
+    let cold_reuse = command(
+        cwd.path(),
+        &[
+            "install-deps",
+            other.to_str().unwrap(),
+            "--format",
+            "json",
+            "--manifest",
+            "sources.toml",
+            "--strict-metadata",
+            "--offline",
+        ],
+    )
+    .env("SKILL_BOM_HOME", &cold_home)
+    .output()
+    .unwrap();
+    let cold_reuse = json(cold_reuse, 0);
+    assert_eq!(cold_reuse["changes"], serde_json::json!([]));
+    assert!(
+        cold_reuse["packages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["action"] == "reuse")
     );
+    assert!(!cold_home.join("cache").exists());
     assert_eq!(server.requests.load(Ordering::SeqCst), requests);
     let record: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&state).unwrap()).unwrap();

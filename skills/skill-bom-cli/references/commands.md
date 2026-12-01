@@ -72,7 +72,10 @@ missing or stale lock requires regeneration. A shared dependency with
 incompatible pins blocks installation and preserves the target record.
 Both modes update the same target record after successful installation.
 `--locked` supports `--dry-run` and `--offline` and conflicts with `--update`.
-Offline locked installation requires verified content in the target or cache.
+Both modes can reuse verified installed dependencies even with an empty cache.
+Both restore completely missing managed directories required by the current
+Skill. Offline restoration requires verified cached content. Modified or
+partially deleted directories still cause a conflict.
 
 ## Upgrade and audit
 
