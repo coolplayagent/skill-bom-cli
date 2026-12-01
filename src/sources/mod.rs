@@ -25,6 +25,7 @@ pub struct Provider<'a> {
     pub strict: bool,
     pub credentials: Box<dyn auth::CredentialProvider + 'a>,
     catalogs: BTreeMap<String, Vec<Candidate>>,
+    installed_target: Option<&'a Path>,
 }
 impl<'a> Provider<'a> {
     pub fn new(
@@ -40,8 +41,23 @@ impl<'a> Provider<'a> {
             strict,
             credentials: Box::new(auth::SystemProvider),
             catalogs: BTreeMap::new(),
+            installed_target: None,
         })
     }
+
+    pub fn use_installed_content(&mut self, target: &'a Path) {
+        self.installed_target = Some(target);
+    }
+
+    fn pinned_content(&self, package: &LockedPackage) -> Option<PathBuf> {
+        self.store.get(package).ok().or_else(|| {
+            let root = self.installed_target?.join(&package.directory);
+            let files = store::inventory(&root).ok()?;
+            (store::matches_tree(&files, package) && store::validate_skill(&root, package).is_ok())
+                .then_some(root)
+        })
+    }
+
     pub fn ensure(&mut self, p: &LockedPackage) -> Result<PathBuf> {
         self.ensure_skill(p).map(|(root, _)| root)
     }
@@ -184,7 +200,7 @@ impl SourceProvider for Provider<'_> {
         if let Some(p) = previous
             && p.candidate == *candidate
             && p.source == *source
-            && let Ok(root) = self.store.get(p)
+            && let Some(root) = self.pinned_content(p)
         {
             let mut p = p.clone();
             p.metadata = metadata(self.manifest, source, candidate, &root, self.strict)?;

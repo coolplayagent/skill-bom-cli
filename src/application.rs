@@ -5,6 +5,9 @@ use crate::{auth, bom, config, env, installer, interfaces, paths, resolver, sour
 use std::collections::BTreeSet;
 use std::io::Write;
 
+#[path = "application/local.rs"]
+mod local;
+
 pub fn run(cli: &Cli) -> Result<Output> {
     if let Command::Schema { kind } = &cli.command {
         return schema(*kind);
@@ -18,6 +21,37 @@ pub fn run(cli: &Cli) -> Result<Output> {
     }
     if let Command::Auth { command } = &cli.command {
         return authenticate(command, cli.offline);
+    }
+    match &cli.command {
+        Command::Lock {
+            skill: Some(directory),
+        } => {
+            return local::run(cli, directory, local::Action::Lock);
+        }
+        Command::Bom {
+            skill: Some(directory),
+            from,
+            timestamp,
+        } => {
+            return local::export_bom(cli, directory, *from, timestamp.as_deref());
+        }
+        Command::InstallDeps {
+            directory,
+            dry_run,
+            update,
+            locked,
+        } => {
+            return local::run(
+                cli,
+                directory,
+                local::Action::Install {
+                    dry_run: *dry_run,
+                    update: *update,
+                    locked: *locked,
+                },
+            );
+        }
+        _ => {}
     }
     let agent = cli.agent.as_deref().map(str::parse).transpose()?;
     let mut scope = config::Scope::with_agent(
@@ -82,7 +116,7 @@ pub fn run(cli: &Cli) -> Result<Output> {
         Command::Validate => {
             Output::json(serde_json::json!({"valid":true,"manifest_digest":manifest.digest()?}))
         }
-        Command::Lock | Command::Update { .. } | Command::Sync { .. } => {
+        Command::Lock { skill: None } | Command::Update { .. } | Command::Sync { .. } => {
             if matches!(cli.command, Command::Sync { .. }) && cli.offline {
                 return Err(Error::new(
                     "SYNC_OFFLINE",
@@ -259,7 +293,11 @@ pub fn run(cli: &Cli) -> Result<Output> {
             );
             Ok(out)
         }
-        Command::Bom { from, timestamp } => {
+        Command::Bom {
+            skill: None,
+            from,
+            timestamp,
+        } => {
             let current = config::read_lock(&scope.lock)?;
             let (lock, verification) = match from {
                 BomFrom::Lock => (current, None),
@@ -270,29 +308,45 @@ pub fn run(cli: &Cli) -> Result<Output> {
                     (state.lock, Some(status))
                 }
             };
-            if cli.strict_metadata {
-                strict(&lock)?;
-            }
-            let code = u8::from(verification.as_ref().is_some_and(|v| !v.clean()));
-            let bom = bom::native(
+            bom_output(
+                cli,
                 &manifest.project.name,
                 &lock,
-                env::timestamp(timestamp.as_deref())?,
+                timestamp.as_deref(),
                 verification,
-            )?;
-            let mut out = if cli.format == Format::SpdxJson {
-                Output::json(bom::spdx(&bom)?)?
-            } else {
-                Output::json(bom)?
-            };
-            out.exit_code = code;
-            Ok(out)
+            )
         }
-        Command::Init | Command::Schema { .. } | Command::Auth { .. } => {
+        Command::Init
+        | Command::Schema { .. }
+        | Command::Auth { .. }
+        | Command::Lock { skill: Some(_) }
+        | Command::Bom { skill: Some(_), .. }
+        | Command::InstallDeps { .. } => {
             unreachable!("handled before manifest loading")
         }
     }
 }
+fn bom_output(
+    cli: &Cli,
+    project: &str,
+    lock: &Lock,
+    timestamp: Option<&str>,
+    verification: Option<installer::Verification>,
+) -> Result<Output> {
+    if cli.strict_metadata {
+        strict(lock)?;
+    }
+    let code = u8::from(verification.as_ref().is_some_and(|v| !v.clean()));
+    let bom = bom::native(project, lock, env::timestamp(timestamp)?, verification)?;
+    let mut out = if cli.format == Format::SpdxJson {
+        Output::json(bom::spdx(&bom)?)?
+    } else {
+        Output::json(bom)?
+    };
+    out.exit_code = code;
+    Ok(out)
+}
+
 fn validate_agent(scope: &config::Scope, lock: &Lock) -> Result<()> {
     if let Some(agent) = scope.agent {
         for package in lock.packages.values() {

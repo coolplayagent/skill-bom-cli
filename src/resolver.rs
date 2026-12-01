@@ -33,7 +33,14 @@ impl<'a, P: SourceProvider> Resolver<'a, P> {
         }
     }
     pub fn resolve(&mut self) -> Result<Lock> {
-        self.search(BTreeMap::new())
+        self.resolve_checked(|_| false, |_| Ok(()))
+    }
+    pub(crate) fn resolve_checked(
+        &mut self,
+        fixed: impl Fn(&str) -> bool,
+        check: impl FnMut(&Lock) -> Result<()>,
+    ) -> Result<Lock> {
+        self.search(BTreeMap::new(), fixed, check)
     }
     fn requirements(
         &self,
@@ -112,6 +119,7 @@ impl<'a, P: SourceProvider> Resolver<'a, P> {
             );
         }
         for p in lock.packages.values_mut() {
+            p.dependencies.clear();
             for (alias, d) in &p.metadata.dependencies {
                 p.dependencies.insert(
                     alias.clone(),
@@ -125,10 +133,16 @@ impl<'a, P: SourceProvider> Resolver<'a, P> {
         lock.validate()?;
         Ok(lock)
     }
-    fn search(&mut self, mut selected: BTreeMap<String, LockedPackage>) -> Result<Lock> {
+    fn search(
+        &mut self,
+        mut selected: BTreeMap<String, LockedPackage>,
+        fixed: impl Fn(&str) -> bool,
+        mut check: impl FnMut(&Lock) -> Result<()>,
+    ) -> Result<Lock> {
         // Explicit heap frames keep the bounded graph from exhausting the native stack.
         let mut frames: Vec<Frame> = Vec::new();
         let mut last_error = None;
+        let mut pin_conflict = None;
         loop {
             self.attempts += 1;
             if self.attempts > MAX_ATTEMPTS {
@@ -139,12 +153,25 @@ impl<'a, P: SourceProvider> Resolver<'a, P> {
                 ));
             }
             let expansion = self.requirements(&selected).and_then(|requirements| {
-                for (id, p) in &selected {
-                    if let Some(reqs) = requirements.get(id) {
-                        if !compatible(p, reqs) {
+                for (id, reqs) in &requirements {
+                    if fixed(id)
+                        && let Some(pin) = self.previous.and_then(|lock| lock.packages.get(id))
+                        && !compatible(pin, reqs)
+                    {
+                        return Err(Error::new(
+                            "INSTALL_CONFLICT",
+                            format!(
+                                "Installed dependency {} cannot satisfy this lock ({id})",
+                                pin.directory
+                            ),
+                            1,
+                        ));
+                    }
+                    if let Some(package) = selected.get(id) {
+                        if !compatible(package, reqs) {
                             return Err(conflict(id, reqs));
                         }
-                        check_skill_names(p, reqs)?;
+                        check_skill_names(package, reqs)?;
                     }
                 }
                 Ok(requirements
@@ -154,9 +181,10 @@ impl<'a, P: SourceProvider> Resolver<'a, P> {
             match expansion {
                 Ok(Some((id, reqs))) => {
                     let old = self.previous.and_then(|l| l.packages.get(&id)).cloned();
+                    let fixed = old.is_some() && fixed(&id);
                     let preferred = old
                         .as_ref()
-                        .filter(|p| !self.update.contains(&id) && compatible(p, &reqs))
+                        .filter(|p| fixed || (!self.update.contains(&id) && compatible(p, &reqs)))
                         .map(|p| p.candidate.clone());
                     frames.push(Frame {
                         selected: selected.clone(),
@@ -165,20 +193,27 @@ impl<'a, P: SourceProvider> Resolver<'a, P> {
                         old,
                         candidates: preferred.iter().cloned().collect(),
                         preferred,
-                        catalog_pending: true,
+                        catalog_pending: !fixed,
                     });
                 }
-                Ok(None) => match self.finish(selected.clone()) {
+                Ok(None) => match self.finish(selected.clone()).and_then(|lock| {
+                    check(&lock)?;
+                    Ok(lock)
+                }) {
                     Ok(lock) => return Ok(lock),
                     Err(e) if backtrack(&e) => last_error = Some(e),
                     Err(e) => return Err(e),
                 },
+                Err(e) if e.code == "INSTALL_CONFLICT" => {
+                    pin_conflict.get_or_insert(e);
+                }
                 Err(e) if backtrack(&e) => last_error = Some(e),
                 Err(e) => return Err(e),
             }
             loop {
                 let Some(frame) = frames.last_mut() else {
-                    return Err(last_error
+                    return Err(pin_conflict
+                        .or(last_error)
                         .unwrap_or_else(|| Error::new("VERSION_CONFLICT", "No resolution", 1)));
                 };
                 let first = &frame.reqs[0];
@@ -242,22 +277,23 @@ struct Frame {
 }
 
 fn compatible(p: &LockedPackage, reqs: &[Requirement]) -> bool {
-    reqs.iter().all(|r| {
-        p.candidate.matches(&r.dependency)
-            && match p.source {
-                Source::Archive { .. } => {
-                    r.dependency.sha256.as_deref().map(str::to_ascii_lowercase)
-                        == p.acquisition.sha256.as_deref().map(str::to_ascii_lowercase)
-                        && r.dependency.subdir == p.acquisition.subdir
-                }
-                Source::Git { .. } => {
-                    r.dependency.tag_pattern.as_deref().unwrap_or("v{version}")
-                        == p.acquisition.tag_pattern.as_deref().unwrap_or("v{version}")
-                        || r.dependency.rev.is_some()
-                }
-                _ => true,
+    reqs.iter().all(|r| matches_request(p, &r.dependency))
+}
+pub(crate) fn matches_request(p: &LockedPackage, dependency: &Dependency) -> bool {
+    p.candidate.matches(dependency)
+        && match p.source {
+            Source::Archive { .. } => {
+                dependency.sha256.as_deref().map(str::to_ascii_lowercase)
+                    == p.acquisition.sha256.as_deref().map(str::to_ascii_lowercase)
+                    && dependency.subdir == p.acquisition.subdir
             }
-    })
+            Source::Git { .. } => {
+                dependency.tag_pattern.as_deref().unwrap_or("v{version}")
+                    == p.acquisition.tag_pattern.as_deref().unwrap_or("v{version}")
+                    || dependency.rev.is_some()
+            }
+            _ => true,
+        }
 }
 fn check_skill_names(p: &LockedPackage, reqs: &[Requirement]) -> Result<()> {
     for r in reqs {
@@ -271,10 +307,14 @@ fn check_skill_names(p: &LockedPackage, reqs: &[Requirement]) -> Result<()> {
     }
     Ok(())
 }
-fn backtrack(e: &Error) -> bool {
+pub(crate) fn backtrack(e: &Error) -> bool {
     matches!(
         e.code.as_str(),
-        "VERSION_CONFLICT" | "DEPENDENCY_CYCLE" | "DIRECTORY_CONFLICT" | "SKILL_NAME_MISMATCH"
+        "VERSION_CONFLICT"
+            | "DEPENDENCY_CYCLE"
+            | "DIRECTORY_CONFLICT"
+            | "SKILL_NAME_MISMATCH"
+            | "INSTALL_CONFLICT"
     )
 }
 fn conflict(id: &str, reqs: &[Requirement]) -> Error {

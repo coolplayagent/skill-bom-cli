@@ -6,6 +6,13 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 pub use crate::domain::tree_digest;
+
+/// Check an installed inventory against the package's locked content and file metadata.
+pub fn matches_tree(files: &[FileRecord], package: &LockedPackage) -> bool {
+    tree_digest(files).is_ok_and(|hash| hash == package.tree_sha256)
+        && same_files(files, &package.files)
+}
+
 pub fn inventory(root: &Path) -> Result<Vec<FileRecord>> {
     paths::no_symlink(root)?;
     if !root.is_dir() {

@@ -1,4 +1,6 @@
 mod common;
+#[path = "cli/local_install.rs"]
+mod local_install;
 use common::{
     http::{Reply, Server},
     *,
@@ -10,6 +12,18 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
+
+fn local_skill(parent: &Path, name: &str) -> std::path::PathBuf {
+    let path = parent.join(name);
+    std::fs::create_dir_all(&path).unwrap();
+    std::fs::write(
+        path.join("SKILL.md"),
+        format!("---\nname: {name}\ndescription: Local entry point\n---\nLocal body.\n"),
+    )
+    .unwrap();
+    path
+}
+
 fn run(root: &Path, args: &[&str]) -> Output {
     command(root, args).output().unwrap()
 }
@@ -47,10 +61,19 @@ fn json(output: Output, code: i32) -> serde_json::Value {
     );
     if output.stdout.is_empty() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        serde_json::from_str(stderr.trim_end().lines().last().unwrap_or_default()).unwrap()
+        let error = stderr.lines().last().unwrap();
+        serde_json::from_str(error).unwrap()
     } else {
         serde_json::from_slice(&output.stdout).unwrap()
     }
+}
+
+fn validate_spdx(spdx: &serde_json::Value) {
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../schemas/spdx-2.3.schema.json")).unwrap();
+    let validator = jsonschema::JSONSchema::compile(&schema).unwrap();
+    assert!(validator.is_valid(spdx), "{spdx}");
+    skill_bom::bom::validate_references(spdx).unwrap();
 }
 
 #[test]
@@ -202,11 +225,7 @@ fn complete_cli_archive_workflow_and_spdx_schema() {
         ),
         0,
     );
-    let schema: serde_json::Value =
-        serde_json::from_str(include_str!("../schemas/spdx-2.3.schema.json")).unwrap();
-    let validator = jsonschema::JSONSchema::compile(&schema).unwrap();
-    assert!(validator.is_valid(&spdx), "{spdx}");
-    skill_bom::bom::validate_references(&spdx).unwrap();
+    validate_spdx(&spdx);
     std::fs::write(root.join(".agents/skills/example/SKILL.md"), "local edit").unwrap();
     json(run(root, &["verify", "--format", "json"]), 1);
     let drift = json(
@@ -308,6 +327,33 @@ fn frontmatter_only_archives_resolve_direct_and_transitive_registry_dependencies
                 .is_file()
         );
     }
+    let local = local_skill(&root.join("other skills"), "example");
+    std::fs::write(
+        local.join("SKILL.md"),
+        b"---\nname: example\ndescription: Local root\nmetadata:\n  dependencies:\n    skills: [{name: parser, version: '^1'}]\n---\n",
+    )
+    .unwrap();
+    let global_config = root.join("test-home/config");
+    std::fs::create_dir_all(&global_config).unwrap();
+    std::fs::write(global_config.join("skills.toml"), &text).unwrap();
+    let local_install = json(
+        run(
+            root,
+            &[
+                "install-deps",
+                "other skills/example",
+                "--global",
+                "--strict-metadata",
+                "--format",
+                "json",
+            ],
+        ),
+        0,
+    );
+    assert_eq!(local_install["changes"].as_array().unwrap().len(), 2);
+    assert!(root.join("other skills/tokenizer/SKILL.md").exists());
+    assert!(!root.join("other skills/summarizer").exists());
+
     let wrong = tempfile::tempdir().unwrap();
     std::fs::write(
         wrong.path().join("skills.toml"),

@@ -47,11 +47,12 @@ impl Manifest {
         skill: &SkillFrontmatter,
         package: Option<&PackageManifest>,
     ) -> Result<Option<BTreeMap<String, Dependency>>> {
+        let package_dependencies = package.map(|p| self.package_dependencies(p));
         let Some(frontmatter) = skill.dependencies() else {
-            return package
-                .map(|p| {
-                    self.validate_deps(&p.dependencies)?;
-                    Ok(p.dependencies.clone())
+            return package_dependencies
+                .map(|deps| {
+                    self.validate_deps(&deps)?;
+                    Ok(deps)
                 })
                 .transpose();
         };
@@ -63,13 +64,34 @@ impl Manifest {
             let field = format!("SKILL.md metadata.dependencies.skills[{index}]");
             let name =
                 skill_name(&entry.name).map_err(|e| e.hint(&format!("Check {field}.name.")))?;
-            let mapping = self.skill_sources.get(&name).ok_or_else(|| {
-                Error::new("SKILL_SOURCE", format!("{field} has no source for {name}"), 2)
-                    .hint(&format!("Declare [skill_sources.{name}] with a registry alias and package in skills.toml."))
-            })?;
+            let source = if let Some(mapping) = self.skill_sources.get(&name) {
+                mapping.dependency(entry.version.clone())
+            } else if self.local_skill_sources {
+                if let Some(dependency) = package_dependencies
+                    .as_ref()
+                    .and_then(|deps| deps.get(&name))
+                {
+                    self.source(dependency)?;
+                    if !equivalent_constraints(dependency.version.as_deref(), Some(&entry.version))
+                    {
+                        return dependency_conflict();
+                    }
+                    dependency.clone()
+                } else if safe_name(&name) {
+                    Dependency {
+                        package: Some(name.as_str().into()),
+                        version: Some(entry.version.clone()),
+                        ..Dependency::default()
+                    }
+                } else {
+                    return Err(missing_source(&field, &name));
+                }
+            } else {
+                return Err(missing_source(&field, &name));
+            };
             let dependency = Dependency {
                 expected_skill_name: Some(name.clone()),
-                ..mapping.dependency(entry.version.clone())
+                ..source
             };
             self.source(&dependency)
                 .map_err(|e| e.hint(&format!("Check {field} and skill_sources.{name}.")))?;
@@ -77,26 +99,65 @@ impl Manifest {
                 return fail("SKILL_DEPENDENCY", format!("{field} repeats {name}"));
             }
         }
-        if let Some(package) = package
-            && !package.dependencies.is_empty()
+        if let Some(package_dependencies) = package_dependencies
+            && !package_dependencies.is_empty()
         {
-            self.validate_deps(&package.dependencies)?;
-            let mut agrees = package.dependencies.len() == dependencies.len();
-            for (name, d) in &package.dependencies {
+            self.validate_deps(&package_dependencies)?;
+            let mut agrees = package_dependencies.len() == dependencies.len();
+            for (name, d) in &package_dependencies {
                 agrees &= dependencies.get(name).is_some_and(|other| {
                     self.source(d).ok() == self.source(other).ok()
                         && equivalent_constraints(d.version.as_deref(), other.version.as_deref())
                 });
             }
             if !agrees {
-                return fail(
-                    "DEPENDENCY_DECLARATION_CONFLICT",
-                    "skill.toml [dependencies] and SKILL.md metadata.dependencies.skills disagree",
-                );
+                return dependency_conflict();
             }
         }
         Ok(Some(dependencies))
     }
+
+    fn package_dependencies(&self, package: &PackageManifest) -> BTreeMap<String, Dependency> {
+        let mut dependencies = package.dependencies.clone();
+        if self.local_skill_sources {
+            for (name, dependency) in &mut dependencies {
+                if dependency.git.is_none()
+                    && dependency.url.is_none()
+                    && dependency.registry.is_none()
+                    && dependency.package.is_none()
+                {
+                    if let Some(mapping) = self.skill_sources.get(name) {
+                        dependency.registry = Some(mapping.registry.clone());
+                        dependency.package = Some(mapping.package.as_str().into());
+                        if dependency.subdir.is_none() {
+                            dependency.subdir = mapping.subdir.clone();
+                        }
+                    } else {
+                        dependency.package = Some(name.as_str().into());
+                    }
+                }
+            }
+        }
+        dependencies
+    }
+}
+
+fn missing_source(field: &str, name: &str) -> Error {
+    Error::new(
+        "SKILL_SOURCE",
+        format!("{field} has no source for {name}"),
+        2,
+    )
+    .hint(&format!(
+        "Declare [skill_sources.{name}] with a registry alias and package in skills.toml."
+    ))
+}
+
+fn dependency_conflict<T>() -> Result<T> {
+    fail(
+        "DEPENDENCY_DECLARATION_CONFLICT",
+        "skill.toml [dependencies] and SKILL.md metadata.dependencies.skills disagree",
+    )
 }
 
 fn equivalent_constraints(left: Option<&str>, right: Option<&str>) -> bool {

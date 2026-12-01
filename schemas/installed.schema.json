@@ -202,6 +202,25 @@
       ],
       "type": "object"
     },
+    "LocalRoot": {
+      "additionalProperties": false,
+      "properties": {
+        "declaration_digest": {
+          "type": "string"
+        },
+        "dependencies": {
+          "additionalProperties": {
+            "$ref": "#/definitions/Edge"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "declaration_digest",
+        "dependencies"
+      ],
+      "type": "object"
+    },
     "Lock": {
       "additionalProperties": false,
       "properties": {
@@ -467,6 +486,12 @@
     }
   },
   "properties": {
+    "local_roots": {
+      "additionalProperties": {
+        "$ref": "#/definitions/LocalRoot"
+      },
+      "type": "object"
+    },
     "lock": {
       "$ref": "#/definitions/Lock"
     },

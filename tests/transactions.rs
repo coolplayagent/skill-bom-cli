@@ -118,6 +118,80 @@ fn panic_simulates_crash_and_next_writer_recovers() {
     }
 }
 #[test]
+fn local_restore_recovery_preserves_the_preexisting_absence() {
+    use installer::local::{Installation, OWNER};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let cache = Store::new(tmp.path().join("cache"));
+    let target = tmp.path().join("target");
+    let locked = lock(vec![package(&cache, "example", "1.0.0")]);
+    let install = Installation::new("review", None, false).unwrap();
+    let guard = installer::acquire(&target, OWNER).unwrap();
+    install
+        .prepare(&target, &locked)
+        .unwrap()
+        .deploy(&target, &cache, &guard)
+        .unwrap();
+    let first = installer::read(&target, OWNER).unwrap().unwrap();
+    let other_lock = lock(vec![package(&cache, "private", "1.0.0")]);
+    Installation::new("translate", Some(&first), false)
+        .unwrap()
+        .prepare(&target, &other_lock)
+        .unwrap()
+        .deploy(&target, &cache, &guard)
+        .unwrap();
+    let old = installer::read(&target, OWNER).unwrap().unwrap();
+    let directory = target.join("example");
+    std::fs::remove_dir_all(&directory).unwrap();
+    std::fs::remove_dir_all(target.join("private")).unwrap();
+    let install = Installation::new("review", Some(&old), false).unwrap();
+    let collision = target.join("EXAMPLE");
+    std::fs::create_dir(&collision).unwrap();
+    assert!(
+        !install
+            .prepare(&target, &locked)
+            .unwrap()
+            .plan
+            .conflicts
+            .is_empty()
+    );
+    std::fs::remove_dir(&collision).unwrap();
+    let prepared = install.prepare(&target, &locked).unwrap();
+    assert_eq!(prepared.plan.changes.len(), 1);
+    assert_eq!(prepared.plan.changes[0].action, "restore");
+
+    let txn = target.join(".skill-bom/transaction");
+    std::fs::create_dir_all(txn.join("staged")).unwrap();
+    let p = locked.packages.values().next().unwrap();
+    skill_bom::store::copy_tree(&cache.get(p).unwrap(), &directory, &p.files).unwrap();
+    let journal = serde_json::json!({
+        "schema_version": SCHEMA,
+        "committed": false,
+        "old": old,
+        "new": old,
+        "changes": prepared.plan.changes,
+    });
+    std::fs::write(
+        target.join(".skill-bom/transaction.json"),
+        serde_json::to_vec(&journal).unwrap(),
+    )
+    .unwrap();
+    drop(guard);
+
+    let guard = installer::acquire(&target, OWNER).unwrap();
+    assert!(!directory.exists());
+    let recovered = installer::read(&target, OWNER).unwrap().unwrap();
+    assert_eq!(recovered.lock_digest, old.lock_digest);
+    assert!(!txn.exists());
+    install
+        .prepare(&target, &locked)
+        .unwrap()
+        .deploy(&target, &cache, &guard)
+        .unwrap();
+    assert!(directory.join("SKILL.md").exists());
+    assert!(!target.join("private").exists());
+}
+#[test]
 fn unmanaged_case_collisions_cache_failures_and_record_tampering() {
     let tmp = tempfile::tempdir().unwrap();
     let cache = Store::new(tmp.path().join("cache"));

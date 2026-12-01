@@ -432,7 +432,8 @@ impl Transport for RegistryHttp {
         }
         self.json(serde_json::json!({"owner":{"handle":"owner"},"skill":{"slug":"review"}}))
     }
-    fn get_x_auth(&self, _: &str, token: &str) -> Result<Response> {
+    fn get_x_auth(&self, url: &str, token: &str) -> Result<Response> {
+        assert!(url.ends_with("/mcpService/external/skills/v1/get?skillId=review"));
         assert_eq!(Some(token), self.expected.as_deref());
         self.calls.set(self.calls.get() + 1);
         if self.reject {
@@ -440,7 +441,12 @@ impl Transport for RegistryHttp {
         }
         self.json(serde_json::json!({"code":200,"data":{"skillId":"review","version":"1.0.0"}}))
     }
-    fn post_json(&self, _: &str, _: &serde_json::Value, token: &str) -> Result<Response> {
+    fn post_json(&self, url: &str, body: &serde_json::Value, token: &str) -> Result<Response> {
+        assert!(url.ends_with("/mcpService/external/skills/v1/download"));
+        assert_eq!(
+            body,
+            &serde_json::json!({"skillId":"review","version":"1.0.0"})
+        );
         assert_eq!(Some(token), self.expected.as_deref());
         self.calls.set(self.calls.get() + 1);
         Ok(Response {
@@ -448,6 +454,48 @@ impl Transport for RegistryHttp {
             content_type: "application/zip".into(),
         })
     }
+}
+
+#[test]
+fn default_agentcenter_source_uses_the_official_saved_account() {
+    let temp = tempfile::tempdir().unwrap();
+    let secrets = MemorySecrets::default();
+    let clock = FakeClock::default();
+    let mut manifest = Manifest::parse("schema_version=1\n[project]\nname='test'").unwrap();
+    manifest.enable_local_skill_sources();
+    let skill = config::skill::parse(
+        b"---\nname: root\ndescription: Root\nmetadata:\n  dependencies:\n    skills: [{name: review, version: '^1'}]\n---\n",
+    )
+    .unwrap();
+    let dependencies = manifest.skill_dependencies(&skill, None).unwrap().unwrap();
+    let request = &dependencies["review"];
+    let source = manifest.source(request).unwrap();
+    assert_eq!(source.location(), AGENTCENTER_ORIGIN);
+    let sessions = Sessions::for_origin(temp.path(), source.location()).unwrap();
+    let gateway = Gateway::default();
+    let service = sessions.service(&secrets, &gateway, &clock);
+    service.login("account", &password()).unwrap();
+    let http = RegistryHttp {
+        expected: Some("fixture-token-1".into()),
+        calls: Cell::new(0),
+        reject: false,
+    };
+    let candidates =
+        agentcenter::candidates_with_auth(&http, &service, &manifest, &source, request).unwrap();
+    let dest = tempfile::tempdir().unwrap();
+    let (tree, candidate, _) = agentcenter::fetch_with_auth(
+        &http,
+        &service,
+        &manifest,
+        &source,
+        &candidates[0],
+        None,
+        dest.path(),
+    )
+    .unwrap();
+    assert_eq!(candidate.version.as_deref(), Some("1.0.0"));
+    assert!(tree.join("SKILL.md").is_file());
+    assert_eq!(http.calls.get(), 3);
 }
 
 #[test]

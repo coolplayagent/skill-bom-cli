@@ -3,7 +3,7 @@ load("@crates//:defs.bzl", "all_crate_deps", "aliases")
 package(default_visibility = ["//visibility:public"])
 filegroup(
     name = "verification_inputs",
-    srcs = glob(["schemas/*.json", "examples/*.toml", "codespec/**/*.md", "docs/**/*.md", "skills/**/*.md", "skills/**/*.toml", "scripts/*.sh", "scripts/*.rs", "src/*.rs", "src/auth/*.rs", "src/domain/*.rs", "src/config/*.rs", "src/net/*.rs", "src/interfaces/*.rs", "tests/**/*.rs", ".github/workflows/*.yml", "qualitygate/**/*.yaml"]) + ["//src/sources:source_files", "//src/sources:BUILD.bazel", "README.md", "book.toml", "Cargo.toml", "Cargo.lock", "MODULE.bazel", "MODULE.bazel.lock", "rust-toolchain.toml", ".bazelversion", "BUILD.bazel", "AGENTS.md", "qualitygate.yaml"],
+    srcs = glob(["schemas/*.json", "examples/*.toml", "codespec/**/*.md", "docs/**/*.md", "skills/**/*.md", "skills/**/*.toml", "scripts/*.sh", "scripts/*.rs", "src/*.rs", "src/auth/*.rs", "src/domain/*.rs", "src/config/*.rs", "src/net/*.rs", "src/application/*.rs", "src/installer/*.rs", "src/interfaces/*.rs", "tests/**/*.rs", ".github/workflows/*.yml", "qualitygate/**/*.yaml"]) + ["//src/sources:source_files", "//src/sources:BUILD.bazel", "README.md", "book.toml", "Cargo.toml", "Cargo.lock", "MODULE.bazel", "MODULE.bazel.lock", "rust-toolchain.toml", ".bazelversion", "BUILD.bazel", "AGENTS.md", "qualitygate.yaml"],
 )
 rust_library(
     name = "foundation",
@@ -21,7 +21,7 @@ rust_library(
     name = "skill_bom",
     crate_name = "skill_bom",
     crate_root = "src/bazel_lib.rs",
-    srcs = ["src/bazel_lib.rs", "src/resolver.rs", "src/installer.rs", "src/bom.rs", "src/interfaces.rs", "src/application.rs"] + glob(["src/interfaces/*.rs"]),
+    srcs = ["src/bazel_lib.rs", "src/resolver.rs", "src/installer.rs", "src/bom.rs", "src/interfaces.rs", "src/application.rs"] + glob(["src/application/*.rs", "src/installer/*.rs", "src/interfaces/*.rs"]),
     edition = "2024",
     version = "0.0.7",
     rustc_env = {"CARGO_PKG_VERSION": "0.0.7"},
@@ -60,12 +60,12 @@ test_suite(name = "unit_tests", tests = [":foundation_unit_tests", ":app_unit_te
     rust_test(
         name = name + "_test",
         crate_root = "tests/" + name + ".rs",
-        srcs = ["tests/" + name + ".rs"] + glob(["tests/common/*.rs"]),
+        srcs = ["tests/" + name + ".rs"] + glob(["tests/common/*.rs"]) + glob(["tests/" + name + "/*.rs"], allow_empty = True),
         edition = "2024",
         version = "0.0.7",
         deps = [":skill_bom"] + all_crate_deps(normal = True, normal_dev = True),
         proc_macro_deps = all_crate_deps(proc_macro = True),
-    compile_data = glob(["schemas/*.json", "examples/*.toml", "codespec/**/*.md", "docs/**/*.md", "skills/**/*.md", "skills/**/*.toml", "scripts/*.sh", "scripts/*.rs", "src/*.rs", "src/auth/*.rs", "src/domain/*.rs", "src/config/*.rs", "src/net/*.rs", "src/interfaces/*.rs", "tests/*.rs", ".github/workflows/*.yml"]) + ["//src/sources:source_files", "//src/sources:BUILD.bazel", "book.toml", "Cargo.toml", "Cargo.lock", "MODULE.bazel", "MODULE.bazel.lock", "rust-toolchain.toml", ".bazelversion", "BUILD.bazel", "AGENTS.md", "qualitygate.yaml"],
+    compile_data = glob(["schemas/*.json", "examples/*.toml", "codespec/**/*.md", "docs/**/*.md", "skills/**/*.md", "skills/**/*.toml", "scripts/*.sh", "scripts/*.rs", "src/*.rs", "src/auth/*.rs", "src/domain/*.rs", "src/config/*.rs", "src/net/*.rs", "src/application/*.rs", "src/installer/*.rs", "src/interfaces/*.rs", "tests/*.rs", ".github/workflows/*.yml"]) + ["//src/sources:source_files", "//src/sources:BUILD.bazel", "book.toml", "Cargo.toml", "Cargo.lock", "MODULE.bazel", "MODULE.bazel.lock", "rust-toolchain.toml", ".bazelversion", "BUILD.bazel", "AGENTS.md", "qualitygate.yaml"],
         data = [":skill-bom", ":verification_inputs"],
         rustc_env = {"CARGO_BIN_EXE_skill-bom": "$(rootpath :skill-bom)"},
         env = {"SKILL_BOM_TEST_ROOT": "."},

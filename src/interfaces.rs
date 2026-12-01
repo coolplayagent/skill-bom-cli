@@ -45,8 +45,12 @@ pub enum Command {
     Init,
     /// Validate TOML, source combinations and root registry references.
     Validate,
-    /// Resolve dependencies and write skills.lock without deploying.
-    Lock,
+    /// Resolve dependencies and write skills.lock (or a local Skill's skill.lock) without deploying.
+    Lock {
+        /// Resolve the dependencies of an existing local Skill.
+        #[arg(long, value_name = "SKILL_DIRECTORY")]
+        skill: Option<PathBuf>,
+    },
     /// Update all packages or one root alias, retaining other versions when possible.
     Update { alias: Option<String> },
     /// Update allowed versions and deploy the resolved graph in one operation.
@@ -64,6 +68,19 @@ pub enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Install dependencies beside an existing local Skill.
+    InstallDeps {
+        #[arg(value_name = "SKILL_DIRECTORY")]
+        directory: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+        /// Install exact pins from the local Skill's skill.lock.
+        #[arg(long, conflicts_with = "update")]
+        locked: bool,
+        /// Re-resolve the local declaration, preserving installed siblings.
+        #[arg(long)]
+        update: bool,
+    },
     /// Display the locked dependency graph.
     Tree,
     /// Show root-to-package introduction paths (identity, alias or installed name).
@@ -74,6 +91,9 @@ pub enum Command {
     Verify,
     /// Export a lock or verified installation view; no network access.
     Bom {
+        /// Export a local Skill's skill.lock. Requires the lock view (the default).
+        #[arg(long, value_name = "SKILL_DIRECTORY")]
+        skill: Option<PathBuf>,
         #[arg(long = "from", value_enum, default_value = "lock")]
         from: BomFrom,
         #[arg(long, value_name = "RFC3339")]

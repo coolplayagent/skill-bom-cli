@@ -3,7 +3,11 @@
 ```sh
 skill-bom bom --from lock --format json
 skill-bom bom --from installed --format spdx-json
+skill-bom bom --skill ./code-review --from lock --format json
+skill-bom bom --skill ./code-review --from lock --format spdx-json
 ```
+
+单个本地 Skill 的导出以 `SKILL.md` 中的名称作为根节点，从同目录的 `skill.lock` 读取直接和传递依赖。可以在安装前离线执行。`--skill` 使用锁定视图，可省略默认的 `--from lock`。导出范围由 Skill 路径决定，运行时省略 `--manifest`、`--global`、`--target` 和 `--agent`。
 
 原生 BOM 包含根项目、包节点、直接及传递依赖边、请求约束、选定版本或 revision、来源链、摘要算法与证据范围、许可证声明、元数据完整性及补充声明。锁视图表示期望的已解析图，不标记为已部署；安装视图读取安装记录并验证当前内容。发现漂移时仍输出带诊断的 BOM，退出码为 1。
 
