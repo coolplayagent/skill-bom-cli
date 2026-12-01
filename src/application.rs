@@ -5,6 +5,9 @@ use crate::{auth, bom, config, env, installer, interfaces, paths, resolver, sour
 use std::collections::BTreeSet;
 use std::io::Write;
 
+#[path = "application/local.rs"]
+mod local;
+
 pub fn run(cli: &Cli) -> Result<Output> {
     if let Command::Schema { kind } = &cli.command {
         return schema(*kind);
@@ -18,6 +21,14 @@ pub fn run(cli: &Cli) -> Result<Output> {
     }
     if let Command::Auth { command } = &cli.command {
         return authenticate(command, cli.offline);
+    }
+    if let Command::InstallDeps {
+        directory,
+        dry_run,
+        update,
+    } = &cli.command
+    {
+        return local::install(cli, directory, *dry_run, *update);
     }
     let agent = cli.agent.as_deref().map(str::parse).transpose()?;
     let mut scope = config::Scope::with_agent(
@@ -292,7 +303,10 @@ pub fn run(cli: &Cli) -> Result<Output> {
             out.exit_code = code;
             Ok(out)
         }
-        Command::Init | Command::Schema { .. } | Command::Auth { .. } => {
+        Command::Init
+        | Command::Schema { .. }
+        | Command::Auth { .. }
+        | Command::InstallDeps { .. } => {
             unreachable!("handled before manifest loading")
         }
     }

@@ -112,6 +112,7 @@ impl<'a, P: SourceProvider> Resolver<'a, P> {
             );
         }
         for p in lock.packages.values_mut() {
+            p.dependencies.clear();
             for (alias, d) in &p.metadata.dependencies {
                 p.dependencies.insert(
                     alias.clone(),

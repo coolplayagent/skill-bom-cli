@@ -7,9 +7,257 @@ use skill_bom::domain::digest;
 use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::{
-    Arc,
+    Arc, OnceLock,
     atomic::{AtomicBool, Ordering},
 };
+
+fn local_skill(parent: &Path, name: &str) -> std::path::PathBuf {
+    let path = parent.join(name);
+    std::fs::create_dir_all(&path).unwrap();
+    std::fs::write(
+        path.join("SKILL.md"),
+        format!("---\nname: {name}\ndescription: Local entry point\n---\nLocal body.\n"),
+    )
+    .unwrap();
+    path
+}
+
+#[test]
+fn install_deps_deploys_siblings_and_keeps_shared_pins() {
+    let data = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let target = data.path().join("skills with spaces");
+    let review = local_skill(&target, "review");
+    let other = local_skill(&target, "other");
+    let unrelated = local_skill(&target, "unrelated");
+    let child = archive("tokenizer", "1.0.0");
+    let child_hash = digest(&child);
+    let newer = archive("parser", "2.0.0");
+    let newer_hash = digest(&newer);
+    let parser = Arc::new(OnceLock::<Vec<u8>>::new());
+    let parser_bytes = parser.clone();
+    let server = Server::new(move |path, _| match path {
+        "/parser.zip" => Reply::bytes("application/zip", parser_bytes.get().unwrap().clone()),
+        "/tokenizer.zip" => Reply::bytes("application/zip", child.clone()),
+        "/newer.zip" => Reply::bytes("application/zip", newer.clone()),
+        _ => Reply::status(404, "unexpected fixture request"),
+    });
+    let archive_dep = |alias: &str, file: &str, version: &str, hash: &str| {
+        format!(
+            "[dependencies.{alias}]\nurl='{}/{file}.zip'\nsha256='{hash}'\nversion='={version}'\n",
+            server.url
+        )
+    };
+    parser
+        .set(zip(&[
+            ("SKILL.md", b"---\nname: parser\ndescription: Parser\n---\n"),
+            (
+                "skill.toml",
+                metadata(
+                    "parser",
+                    "1.0.0",
+                    &archive_dep("tokenizer", "tokenizer", "1.0.0", &child_hash),
+                )
+                .as_bytes(),
+            ),
+        ]))
+        .unwrap();
+    let shared = archive_dep("parser", "parser", "1.0.0", &digest(parser.get().unwrap()));
+    let review_toml = metadata("review", "1.0.0", &shared);
+    std::fs::write(review.join("skill.toml"), &review_toml).unwrap();
+    std::fs::write(
+        other.join("skill.toml"),
+        metadata("other", "1.0.0", &shared),
+    )
+    .unwrap();
+    std::fs::write(
+        cwd.path().join("sources.toml"),
+        format!(
+            "schema_version=1\n[project]\nname='test'\n{}",
+            archive_dep("ignored", "unexpected", "1.0.0", &child_hash)
+        ),
+    )
+    .unwrap();
+    let invoke = |path: &Path, flags: &[&str]| {
+        let mut args = vec![
+            "install-deps",
+            path.to_str().unwrap(),
+            "--format",
+            "json",
+            "--manifest",
+            "sources.toml",
+            "--strict-metadata",
+        ];
+        args.extend(flags);
+        run(cwd.path(), &args)
+    };
+    let preview = json(invoke(&review, &["--dry-run"]), 0);
+    assert_eq!(preview["target"], target.to_str().unwrap());
+    assert_eq!(preview["packages"].as_array().unwrap().len(), 2);
+    assert_eq!(preview["changes"][0]["directory"], "parser");
+    assert!(!target.join(".skill-bom").exists());
+    assert!(!target.join("parser").exists());
+    let result = json(invoke(&review, &[]), 0);
+    assert_eq!(result["packages"].as_array().unwrap().len(), 2);
+    assert!(target.join("parser/SKILL.md").exists());
+    assert!(target.join("tokenizer/SKILL.md").exists());
+    assert_eq!(
+        std::fs::read_to_string(review.join("skill.toml")).unwrap(),
+        review_toml
+    );
+    assert!(unrelated.join("SKILL.md").exists());
+    assert!(!cwd.path().join("sources.lock").exists());
+    let requests = server.requests.load(Ordering::SeqCst);
+    let state = target.join(".skill-bom/state.json");
+    let pinned = std::fs::read(&state).unwrap();
+    let repeat = json(invoke(&review, &["--offline"]), 0);
+    assert_eq!(repeat["packages"][0]["action"], "reuse");
+    assert_eq!(std::fs::read(&state).unwrap(), pinned);
+    assert_eq!(
+        json(invoke(&other, &["--offline"]), 0)["changes"],
+        serde_json::json!([])
+    );
+    assert_eq!(server.requests.load(Ordering::SeqCst), requests);
+    let record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&state).unwrap()).unwrap();
+    assert_eq!(record["local_roots"].as_object().unwrap().len(), 2);
+
+    let upgrade = archive_dep("parser", "newer", "2.0.0", &newer_hash);
+    std::fs::write(
+        other.join("skill.toml"),
+        metadata("other", "1.0.0", &upgrade),
+    )
+    .unwrap();
+    assert_eq!(
+        json(invoke(&other, &[]), 1)["error"]["code"],
+        "MANIFEST_CHANGED"
+    );
+    let conflict = json(invoke(&other, &["--update"]), 1);
+    assert!(
+        conflict["conflicts"][0]
+            .as_str()
+            .unwrap()
+            .contains("parser")
+    );
+    let self_archive = archive_dep("self", "parser", "1.0.0", &digest(parser.get().unwrap()));
+    std::fs::write(other.join("skill.toml"), metadata("other", "1.0.0", "")).unwrap();
+    json(invoke(&other, &["--update", "--offline"]), 0);
+    assert!(target.join("parser/SKILL.md").exists());
+    assert!(target.join("tokenizer/SKILL.md").exists());
+
+    let separate = data.path().join("separate");
+    let parser_root = local_skill(&separate, "parser");
+    std::fs::write(
+        parser_root.join("skill.toml"),
+        metadata("parser", "1.0.0", &self_archive),
+    )
+    .unwrap();
+    assert_eq!(
+        json(invoke(&parser_root, &["--dry-run"]), 1)["packages"][0]["action"],
+        "blocked"
+    );
+    assert!(!separate.join(".skill-bom").exists());
+    std::fs::write(target.join("parser/SKILL.md"), "changed locally").unwrap();
+    assert!(
+        json(invoke(&review, &["--offline"]), 1)["conflicts"][0]
+            .as_str()
+            .unwrap()
+            .contains("modified")
+    );
+}
+
+#[test]
+fn install_deps_reports_declaration_scope_and_content_errors() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let review = local_skill(root, "review");
+    let declaration = review.join("skill.toml");
+    let invoke = |flags: &[&str]| {
+        let mut args = vec!["install-deps", "review", "--format", "json"];
+        args.extend(flags);
+        run(root, &args)
+    };
+    assert_eq!(json(invoke(&[]), 2)["error"]["code"], "LOCAL_DECLARATION");
+    std::fs::write(&declaration, "invalid TOML").unwrap();
+    assert_eq!(json(invoke(&[]), 2)["error"]["code"], "METADATA");
+    std::fs::write(
+        &declaration,
+        metadata(
+            "review",
+            "1.0.0",
+            "[dependencies.parser]\nregistry='unknown'\npackage='parser'\nversion='^1'\n",
+        ),
+    )
+    .unwrap();
+    let unknown = json(invoke(&[]), 2)["error"].clone();
+    assert_eq!(unknown["code"], "REGISTRY");
+    assert!(unknown["hint"].as_str().unwrap().contains("--manifest"));
+    assert_eq!(
+        json(invoke(&["--target", "other"]), 2)["error"]["code"],
+        "SCOPE"
+    );
+    std::fs::write(&declaration, metadata("review", "1.0.0", "")).unwrap();
+    assert_eq!(
+        json(invoke(&["--offline"]), 0)["packages"],
+        serde_json::json!([])
+    );
+    assert!(!root.join(".skill-bom").exists());
+
+    let bytes = zip(&[("SKILL.md", b"---\nname: parser\ndescription: Parser\n---\n")]);
+    let sha = digest(&bytes);
+    let server = Server::new(move |_, _| Reply::bytes("application/zip", bytes.clone()));
+    std::fs::write(
+        &declaration,
+        metadata(
+            "review",
+            "1.0.0",
+            &format!(
+                "[dependencies.parser]\nurl='{}/parser.zip'\nsha256='{sha}'\nversion='=1.0.0'\n",
+                server.url
+            ),
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        json(invoke(&["--strict-metadata"]), 1)["error"]["code"],
+        "METADATA_UNKNOWN"
+    );
+    let unmanaged = local_skill(root, "parser");
+    let conflict = json(invoke(&[]), 1);
+    assert!(
+        conflict["conflicts"][0]
+            .as_str()
+            .unwrap()
+            .contains("Unmanaged")
+    );
+    assert!(!root.join(".skill-bom").exists());
+    std::fs::remove_dir_all(unmanaged).unwrap();
+    json(invoke(&[]), 0);
+    assert_eq!(
+        json(invoke(&["--strict-metadata", "--offline"]), 1)["error"]["code"],
+        "METADATA_UNKNOWN"
+    );
+    let manifest = root.join("skills.toml");
+    std::fs::write(&manifest, "schema_version=1\n[project]\nname='test'\n").unwrap();
+    assert_eq!(
+        json(run(root, &["list", "--target", ".", "--format", "json"]), 1)["error"]["code"],
+        "TARGET_OWNERSHIP"
+    );
+    json(
+        run(
+            root,
+            &["install", "--target", "project", "--format", "json"],
+        ),
+        0,
+    );
+    let project = local_skill(&root.join("project"), "review");
+    std::fs::write(project.join("skill.toml"), metadata("review", "1.0.0", "")).unwrap();
+    let args = ["install-deps", "project/review", "--format", "json"];
+    assert_eq!(
+        json(run(root, &args), 1)["error"]["code"],
+        "TARGET_OWNERSHIP"
+    );
+}
 fn run(root: &Path, args: &[&str]) -> Output {
     let binary = Path::new(env!("CARGO_BIN_EXE_skill-bom"));
     let binary = if binary.is_absolute() {
@@ -42,12 +290,13 @@ fn json(output: Output, code: i32) -> serde_json::Value {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    serde_json::from_slice(if output.stdout.is_empty() {
-        &output.stderr
+    if output.stdout.is_empty() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let error = stderr.lines().last().unwrap();
+        serde_json::from_str(error).unwrap()
     } else {
-        &output.stdout
-    })
-    .unwrap()
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
 }
 #[test]
 fn complete_cli_archive_workflow_and_spdx_schema() {
@@ -189,7 +438,7 @@ fn frontmatter_only_archives_resolve_direct_and_transitive_registry_dependencies
             "\n[skill_sources.{name}]\nregistry='hub'\npackage='@owner/{name}'\n"
         ));
     }
-    std::fs::write(config, text).unwrap();
+    std::fs::write(config, &text).unwrap();
     json(
         run(root, &["install", "--strict-metadata", "--format", "json"]),
         0,
@@ -205,6 +454,32 @@ fn frontmatter_only_archives_resolve_direct_and_transitive_registry_dependencies
                 .is_file()
         );
     }
+    let local = local_skill(&root.join("other skills"), "example");
+    std::fs::write(
+        local.join("SKILL.md"),
+        b"---\nname: example\ndescription: Local root\nmetadata:\n  dependencies:\n    skills: [{name: parser, version: '^1'}]\n---\n",
+    )
+    .unwrap();
+    let global_config = root.join("test-home/config");
+    std::fs::create_dir_all(&global_config).unwrap();
+    std::fs::write(global_config.join("skills.toml"), text).unwrap();
+    let local_install = json(
+        run(
+            root,
+            &[
+                "install-deps",
+                "other skills/example",
+                "--global",
+                "--strict-metadata",
+                "--format",
+                "json",
+            ],
+        ),
+        0,
+    );
+    assert_eq!(local_install["changes"].as_array().unwrap().len(), 2);
+    assert!(root.join("other skills/tokenizer/SKILL.md").exists());
+    assert!(!root.join("other skills/summarizer").exists());
     drop(server);
     json(
         run(

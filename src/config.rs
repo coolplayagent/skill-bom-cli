@@ -388,11 +388,7 @@ impl Scope {
         })
     }
     pub fn load(&mut self, target_overridden: bool) -> Result<Manifest> {
-        let bytes = paths::read(&self.manifest, 1024 * 1024)?;
-        let m = Manifest::parse(
-            std::str::from_utf8(&bytes)
-                .map_err(|_| Error::new("CONFIG", "Manifest must be UTF-8", 2))?,
-        )?;
+        let m = read_manifest(&self.manifest)?;
         if !target_overridden && !self.agent_overridden {
             if let Some(t) = &m.install.target {
                 self.target = paths::absolute(&self.manifest.parent().unwrap().join(t))?;
@@ -410,6 +406,13 @@ impl Scope {
         self.target = paths::absolute(&self.target)?;
         Ok(m)
     }
+}
+pub fn read_manifest(path: &Path) -> Result<Manifest> {
+    let bytes = paths::read(path, 1024 * 1024)?;
+    Manifest::parse(
+        std::str::from_utf8(&bytes)
+            .map_err(|_| Error::new("CONFIG", "Manifest must be UTF-8", 2))?,
+    )
 }
 pub fn read_lock(path: &Path) -> Result<Lock> {
     let lock: Lock = serde_json::from_slice(&paths::read(path, 16 * 1024 * 1024)?)?;

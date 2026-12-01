@@ -8,6 +8,7 @@
 | `update [alias]` | 请求升级全部或一个根依赖 |
 | `sync [alias]` | 升级允许的版本、校验完整依赖图并部署，成功后写锁 |
 | `install` | 按锁部署；无锁时创建锁 |
+| `install-deps <skill-directory> [--dry-run] [--update]` | 解析本地 Skill 的声明，将依赖安装在同级目录 |
 | `tree` / `why <package>` | 查看图及引入路径 |
 | `list` / `verify` | 查看安装记录及内容漂移 |
 | `bom` | 导出锁定或安装 BOM |
@@ -21,6 +22,8 @@
 `sync` 默认升级所有根依赖及可升级的传递依赖；`sync alias` 沿用 `update alias` 的定向规则，别名必须是根依赖。`sync --dry-run` 显示新增、替换、删除和冲突，允许填充内容缓存，但不改锁或目标。`--offline sync` 报错，因为升级必须查询候选版本。实际同步先验证全部内容，再使用安装事务部署，部署成功后才写 `skills.lock`。若最后写锁失败，按错误提示重新运行 `sync` 以对齐锁与安装记录。
 
 `bom --from lock` 是默认视图；`bom --from installed` 验证安装。`--timestamp RFC3339` 或 `SOURCE_DATE_EPOCH` 可固定生成时间。运行 `skill-bom --help` 和各子命令的 `--help` 可查看当前二进制接受的完整参数。
+
+本地 Skill 的来源配置、锁定和目录冲突规则见[补齐本地 Skill 的依赖](../02-user-guide/03-installation.md#补齐本地-skill-的依赖)。
 
 退出码 `0` 表示完成，允许明确列出的警告；`1` 表示确定失败或漂移；`2` 表示无效输入、网络/缓存不足等未完成操作；`130` 表示用户中断。`--format json` 的成功结果写 stdout，日志和结构化错误写 stderr。错误包含稳定代码、阶段、包身份、依赖链和修复提示。
 

@@ -19,4 +19,17 @@ skill-bom verify
 
 非本工具管理的目录不会被覆盖。本工具管理的 Skill 若被用户修改，也会阻止替换或删除；先审查本地修改，再决定如何处理。`list` 显示安装记录，`verify` 检测缺失、修改和与当前锁文件的差异。删除只作用于本环境以前管理、现在不再需要且未被修改的包。
 
+## 补齐本地 Skill 的依赖
+
+```sh
+skill-bom install-deps "./local skills/codehub-mr-review" --manifest skills.toml --dry-run
+skill-bom install-deps "./local skills/codehub-mr-review" --manifest skills.toml
+```
+
+命令从本地 Skill 的 `skill.toml` 或 `SKILL.md` 读取依赖，将直接和传递依赖平铺到该 Skill 的父目录。目录名应与 `SKILL.md` 的 `name` 一致。预览输出声明路径、目标和新增、复用或冲突结果，允许填充缓存。依赖声明为空时可以预览或直接运行。
+
+`--manifest PATH` 读取用户批准的 Registry、`[skill_sources]` 和补充元数据。`--global` 改为读取用户配置目录的 `skills.toml`。两种入口都只使用来源配置，项目根依赖和部署设置不参与此次安装。归档和 Git 依赖可以通过包声明直接指定来源。子命令使用当前路径确定目标，不接受 `--target` 或 `--agent`。
+
+同级目录的 `.skill-bom/state.json` 记录每个已处理 Skill 的声明摘要和依赖锁定结果。重复执行沿用锁。声明变化时使用 `--update` 重新解析，兼容的已锁定依赖优先复用，新依赖可加入。已有依赖版本或内容不兼容、托管依赖已漂移、同名未托管内容或目标已有项目安装记录时会报冲突。已安装的共享依赖会保留，即使后来从声明移除。离线运行可复用已验证的锁定内容，新声明涉及的候选与内容须已锁定和缓存。使用 `--strict-metadata` 可要求每个依赖都具备完整声明。
+
 [上一篇：版本解析](02-resolution.md) · [下一篇：AgentCenter](04-agentcenter.md)

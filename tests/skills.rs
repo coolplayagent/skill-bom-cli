@@ -323,6 +323,7 @@ fn old_cache_and_installed_records_are_auditable_but_not_redeployable() {
         owner: "owner".into(),
         lock_digest: json_digest(&old_lock).unwrap(),
         lock: old_lock.clone(),
+        local_roots: Default::default(),
     };
     std::fs::write(
         target.join(".skill-bom/state.json"),

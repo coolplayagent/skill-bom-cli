@@ -6,6 +6,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+#[path = "installer/local.rs"]
+pub mod local;
+
+const MAX_STATE_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_JOURNAL_BYTES: u64 = 64 * 1024 * 1024;
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Installed {
@@ -13,6 +19,8 @@ pub struct Installed {
     pub owner: String,
     pub lock_digest: String,
     pub lock: Lock,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub local_roots: BTreeMap<String, local::LocalRoot>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -85,7 +93,12 @@ pub fn read(target: &Path, owner: &str) -> Result<Option<Installed>> {
     if !path.exists() {
         return Ok(None);
     }
-    let state: Installed = serde_json::from_slice(&paths::read(&path, 32 * 1024 * 1024)?)?;
+    let state: Installed = serde_json::from_slice(&paths::read(&path, MAX_STATE_BYTES)?)?;
+    validate_record(&state, owner)?;
+    Ok(Some(state))
+}
+
+fn validate_record(state: &Installed, owner: &str) -> Result<()> {
     if state.schema_version != SCHEMA
         || state.owner != owner
         || state.lock_digest != json_digest(&state.lock)?
@@ -93,7 +106,7 @@ pub fn read(target: &Path, owner: &str) -> Result<Option<Installed>> {
         return fail("INSTALL_RECORD", "Invalid installation record");
     }
     state.lock.validate()?;
-    Ok(Some(state))
+    local::validate_record(state)
 }
 pub fn verify(target: &Path, state: &Installed, current: &Lock) -> Result<Verification> {
     verify_for_agent(target, state, current, None)
@@ -164,8 +177,11 @@ fn verify_content(target: &Path, state: &Installed, current: &Lock) -> Result<Ve
     Ok(result)
 }
 pub fn plan(target: &Path, owner: &str, lock: &Lock) -> Result<Plan> {
-    lock.validate()?;
     let old = read(target, owner)?;
+    plan_against(target, lock, old.as_ref())
+}
+fn plan_against(target: &Path, lock: &Lock, old: Option<&Installed>) -> Result<Plan> {
+    lock.validate()?;
     let mut plan = Plan {
         changes: vec![],
         conflicts: vec![],
@@ -176,7 +192,6 @@ pub fn plan(target: &Path, owner: &str, lock: &Lock) -> Result<Plan> {
         .map(|(id, p)| (p.directory.as_str(), (id, p)))
         .collect();
     let previous: BTreeMap<_, _> = old
-        .as_ref()
         .map(|s| {
             s.lock
                 .packages
@@ -292,14 +307,57 @@ pub fn deploy_with_hook(
     lock: &Lock,
     cache: &store::Store,
     _guard: &TargetGuard,
-    mut hook: impl FnMut(&str, usize) -> Result<()>,
+    hook: impl FnMut(&str, usize) -> Result<()>,
 ) -> Result<Plan> {
     for package in lock.packages.values() {
         store::validate_skill(&cache.get(package)?, package)?;
     }
     let plan = plan(target, owner, lock)?;
+    apply(
+        target,
+        Installed {
+            schema_version: SCHEMA,
+            owner: owner.into(),
+            lock_digest: json_digest(lock)?,
+            lock: lock.clone(),
+            local_roots: BTreeMap::new(),
+        },
+        plan,
+        cache,
+        hook,
+    )
+}
+
+fn apply(
+    target: &Path,
+    new: Installed,
+    plan: Plan,
+    cache: &store::Store,
+    mut hook: impl FnMut(&str, usize) -> Result<()>,
+) -> Result<Plan> {
     if !plan.conflicts.is_empty() {
         return fail("INSTALL_CONFLICT", plan.conflicts.join("; "));
+    }
+    let new_bytes = serde_json::to_vec_pretty(&new)?;
+    if new_bytes.len() as u64 > MAX_STATE_BYTES {
+        return fail(
+            "RESOURCE_LIMIT",
+            "Installation record exceeds the byte budget",
+        );
+    }
+    let mut journal = Journal {
+        schema_version: SCHEMA,
+        committed: false,
+        old: read(target, &new.owner)?,
+        new,
+        changes: plan.changes.clone(),
+    };
+    let journal_bytes = serde_json::to_vec(&journal)?;
+    if journal_bytes.len() as u64 > MAX_JOURNAL_BYTES {
+        return fail(
+            "RESOURCE_LIMIT",
+            "Installation journal exceeds the byte budget",
+        );
     }
     let dir = control(target);
     let txn = dir.join("transaction");
@@ -312,7 +370,7 @@ pub fn deploy_with_hook(
     // All bytes are verified and staged before publishing the journal or replacing a package.
     for change in &plan.changes {
         if change.action != "remove" {
-            let p = &lock.packages[&change.package];
+            let p = &journal.new.lock.packages[&change.package];
             let source = cache.get(p)?;
             store::copy_tree(
                 &source,
@@ -321,21 +379,8 @@ pub fn deploy_with_hook(
             )?;
         }
     }
-    let new = Installed {
-        schema_version: SCHEMA,
-        owner: owner.into(),
-        lock_digest: json_digest(lock)?,
-        lock: lock.clone(),
-    };
-    let mut journal = Journal {
-        schema_version: SCHEMA,
-        committed: false,
-        old: read(target, owner)?,
-        new,
-        changes: plan.changes.clone(),
-    };
     let journal_path = dir.join("transaction.json");
-    paths::atomic_write(&journal_path, &serde_json::to_vec_pretty(&journal)?)?;
+    paths::atomic_write(&journal_path, &journal_bytes)?;
     let operation: Result<()> = (|| {
         for (index, change) in journal.changes.iter().enumerate() {
             crate::process::check_interrupt()?;
@@ -352,13 +397,10 @@ pub fn deploy_with_hook(
             }
             hook("replaced", index)?;
         }
-        paths::atomic_write(
-            &dir.join("state.json"),
-            &serde_json::to_vec_pretty(&journal.new)?,
-        )?;
+        paths::atomic_write(&dir.join("state.json"), &new_bytes)?;
         hook("recorded", journal.changes.len())?;
         journal.committed = true;
-        paths::atomic_write(&journal_path, &serde_json::to_vec_pretty(&journal)?)?;
+        paths::atomic_write(&journal_path, &serde_json::to_vec(&journal)?)?;
         Ok(())
     })();
     if let Err(error) = operation {
@@ -377,21 +419,14 @@ pub fn deploy_with_hook(
     Ok(plan)
 }
 fn validate_journal(j: &Journal, owner: &str) -> Result<()> {
-    if j.schema_version != SCHEMA
-        || j.new.owner != owner
-        || j.new.lock_digest != json_digest(&j.new.lock)?
-    {
-        return fail(
-            "TRANSACTION_INVALID",
-            "Invalid transaction ownership or digest",
-        );
+    if j.schema_version != SCHEMA {
+        return fail("TRANSACTION_INVALID", "Invalid transaction schema version");
     }
-    j.new.lock.validate()?;
+    validate_record(&j.new, owner)
+        .map_err(|e| Error::new("TRANSACTION_INVALID", e.message, e.exit_code))?;
     if let Some(old) = &j.old {
-        if old.owner != owner || old.lock_digest != json_digest(&old.lock)? {
-            return fail("TRANSACTION_INVALID", "Invalid previous record");
-        }
-        old.lock.validate()?;
+        validate_record(old, owner)
+            .map_err(|e| Error::new("TRANSACTION_INVALID", e.message, e.exit_code))?;
     }
     let mut names = BTreeSet::new();
     for c in &j.changes {
@@ -425,7 +460,7 @@ pub fn recover(target: &Path, owner: &str, _guard: &TargetGuard) -> Result<()> {
     if !path.exists() {
         return Ok(());
     }
-    let j: Journal = serde_json::from_slice(&paths::read(&path, 64 * 1024 * 1024)?)?;
+    let j: Journal = serde_json::from_slice(&paths::read(&path, MAX_JOURNAL_BYTES)?)?;
     validate_journal(&j, owner)?;
     if !j.committed {
         rollback(target, &j)?;

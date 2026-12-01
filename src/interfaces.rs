@@ -64,6 +64,16 @@ pub enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Install dependencies beside an existing local Skill.
+    InstallDeps {
+        #[arg(value_name = "SKILL_DIRECTORY")]
+        directory: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+        /// Re-resolve the local declaration, preserving installed siblings.
+        #[arg(long)]
+        update: bool,
+    },
     /// Display the locked dependency graph.
     Tree,
     /// Show root-to-package introduction paths (identity, alias or installed name).

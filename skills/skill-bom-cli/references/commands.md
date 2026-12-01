@@ -11,6 +11,7 @@ Use `--help` on the executable or a subcommand for accepted arguments.
 | `update [alias]` | Upgrade all roots or one declared root alias |
 | `sync [alias] [--dry-run]` | Upgrade, verify and deploy; write the lock after deployment |
 | `install [--locked] [--frozen] [--dry-run]` | Install verified content, retaining locked versions |
+| `install-deps <skill-directory> [--dry-run] [--update]` | Install the dependencies of a local Skill as siblings |
 | `tree` / `why <package>` | Explain the dependency graph and introduction paths |
 | `list` / `verify` | Inspect installation records and detect content drift |
 | `bom --from lock\|installed` | Export audit data from the selected evidence scope |
@@ -37,6 +38,25 @@ Review the printed manifest, lock and target paths. Preserve the selected Agent
 or target for subsequent list, verify and installed BOM commands. `--locked`
 requires a matching lock. `--frozen` additionally prohibits network access and
 requires complete verified cached content.
+
+## Dependencies of a local Skill
+
+```sh
+skill-bom install-deps "./local skills/codehub-mr-review" --manifest skills.toml --dry-run
+skill-bom install-deps "./local skills/codehub-mr-review" --manifest skills.toml
+```
+
+Match the local directory name to the `SKILL.md` name. Supply an approved
+source configuration with `--manifest` or `--global` for Registry aliases
+and frontmatter name mappings. The local declaration supplies all root
+dependencies. The parent directory is the target. Preview prints the target,
+declaration, packages and conflicts. Preview can fill the content cache.
+
+Repeat installation reuses per-Skill pins in the sibling directory's
+`.skill-bom/state.json`. Pass `--update` after declaration edits to resolve
+new dependencies while keeping existing compatible siblings. Incompatible
+versions, unmanaged name collisions and directories owned by a project require
+conflict resolution. `--offline` can verify and reuse existing pinned content.
 
 ## Upgrade and audit
 
