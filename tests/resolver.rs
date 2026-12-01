@@ -115,6 +115,36 @@ fn highest_intersection_prerelease_and_deterministic_backtracking() {
     );
 }
 #[test]
+fn frontmatter_name_constraint_can_backtrack_after_a_toml_alias_selected_the_source() {
+    let mut m = manifest();
+    m.dependencies.insert("parent".into(), dep("parent", "^1"));
+    m.dependencies
+        .insert("toml-alias".into(), dep("library", "^1"));
+    let parent = m.source(&m.dependencies["parent"]).unwrap().id();
+    let library = m.source(&m.dependencies["toml-alias"]).unwrap().id();
+    let mut provider = Catalog::default();
+    provider.add("library", "1.0.0", &[]);
+    provider.add("library", "1.1.0", &[]);
+    provider.add("parent", "1.0.0", &[("library", "^1")]);
+    provider.packages.get_mut(&library).unwrap()[1].directory = "renamed".into();
+    let dependency = provider.packages.get_mut(&parent).unwrap()[0]
+        .metadata
+        .dependencies
+        .get_mut("library")
+        .unwrap();
+    dependency.expected_skill_name = Some("library".into());
+    let lock = Resolver::new(&m, &mut provider, None, BTreeSet::new())
+        .resolve()
+        .unwrap();
+    assert_eq!(lock.packages[&library].directory, "library");
+    assert_eq!(
+        lock.packages[&library].candidate.version.as_deref(),
+        Some("1.0.0")
+    );
+    assert_eq!(lock.roots["toml-alias"].package, library);
+}
+
+#[test]
 fn locks_are_preferred_and_updates_are_targeted() {
     let mut m = manifest();
     m.dependencies.insert("a".into(), dep("a", "^1"));

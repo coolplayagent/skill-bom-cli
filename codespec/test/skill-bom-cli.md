@@ -8,7 +8,7 @@ it does not predeclare passing results. Actual runs are recorded separately in
 | Requirement | Rust test target and scenarios |
 | --- | --- |
 | R01 | config: unknown fields/locations, invalid combinations, credentials, identity, paths; cli: flags, validation and Schema exports |
-| R02 | config: legacy metadata, strict mode, supplements, version mismatch, entrypoint ambiguity; skills: TOML and nested frontmatter version validation, fallback, missing or malformed version, release mismatch; cli: supplement/strict flow and Git revision-only version fallback with a transitive dependency and full commit pin |
+| R02 | config: legacy metadata, strict mode, supplements, version mismatch, entrypoint ambiguity; skills: TOML and nested version validation, optional YAML-only version, release mismatch, YAML mapping shapes, legacy string metadata and TOML agreement with reordered comparators; resolver: canonical dependency name and TOML alias backtracking; cli: supplement/strict flow, Git revision-only fallback with a transitive dependency and full commit pin, YAML-only direct/transitive deployment via loopback ClawHub, name mismatch during resolution and frozen install, and frozen install with legacy string metadata |
 | R03 | resolver: highest/prerelease/backtracking, diamonds, lock preference, targeted update, conflict chains, cycles, bounded graph stress |
 | R04 | sources: isolated Git tags/subdir/revisions/moving tags; source failure/security tests |
 | R05 | sources: ZIP/tar/gzip, traversal, links, duplicates, case conflicts, size budget, corruption |

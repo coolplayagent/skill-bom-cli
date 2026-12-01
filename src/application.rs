@@ -121,9 +121,7 @@ pub fn run(cli: &Cli) -> Result<Output> {
                 if cli.strict_metadata {
                     strict(&lock)?;
                 }
-                for p in lock.packages.values() {
-                    provider.ensure(p)?;
-                }
+                provider.ensure_lock(&lock)?;
                 report_warnings(&lock, false);
                 let plan = if *dry_run {
                     installer::plan(&scope.target, &scope.owner, &lock)?
@@ -188,9 +186,7 @@ pub fn run(cli: &Cli) -> Result<Output> {
                 strict(&lock)?;
             }
             validate_agent(&scope, &lock)?;
-            for p in lock.packages.values() {
-                provider.ensure(p)?;
-            }
+            provider.ensure_lock(&lock)?;
             report_warnings(&lock, offline);
             if *dry_run {
                 let plan = installer::plan(&scope.target, &scope.owner, &lock)?;

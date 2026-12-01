@@ -43,11 +43,11 @@ impl<'a> Provider<'a> {
         })
     }
     pub fn ensure(&mut self, p: &LockedPackage) -> Result<PathBuf> {
-        match self.store.get(p) {
-            Ok(root) => {
-                store::validate_skill(&root, p)?;
-                Ok(root)
-            }
+        self.ensure_skill(p).map(|(root, _)| root)
+    }
+    fn ensure_skill(&mut self, p: &LockedPackage) -> Result<(PathBuf, SkillFrontmatter)> {
+        let root = match self.store.get(p) {
+            Ok(path) => Ok(path),
             Err(e) if self.http.offline => Err(e),
             Err(_) => {
                 let temp = tempfile::tempdir()?;
@@ -66,7 +66,23 @@ impl<'a> Provider<'a> {
                 }
                 self.store.restore(&root, p)
             }
+        }?;
+        let skill = store::validate_skill(&root, p)?;
+        if skill.dependencies().is_some() && !root.join("skill.toml").exists() {
+            crate::config::package::check_frontmatter_release(
+                &skill,
+                p.candidate.version.as_deref(),
+            )
+            .map_err(|e| e.package(&p.source.id()))?;
         }
+        Ok((root, skill))
+    }
+    pub fn ensure_lock(&mut self, lock: &Lock) -> Result<()> {
+        for (id, package) in &lock.packages {
+            let (_, skill) = self.ensure_skill(package)?;
+            lock.check_skill_dependencies(id, &package.dependencies, &skill)?;
+        }
+        Ok(())
     }
 
     fn fetch(
@@ -235,30 +251,48 @@ pub fn metadata(
     if supplements.len() > 1 {
         return fail("METADATA", "Multiple matching supplements");
     }
-    let mut meta = if path.exists() {
+    let has_frontmatter_dependencies = skill.dependencies().is_some();
+    let mut meta = if path.exists() || has_frontmatter_dependencies {
         if !supplements.is_empty() {
             return fail(
                 "METADATA_OVERRIDE",
-                "User metadata cannot override upstream skill.toml",
+                "User metadata cannot override upstream skill.toml or SKILL.md dependencies",
             );
         }
-        let bytes = paths::read(&path, 1024 * 1024)?;
-        let package = crate::config::package::parse(&bytes, &skill)?;
-        package.check_release(candidate.version.as_deref())?;
-        let m = package.declaration;
-        let metadata_digest = if m.package.version.is_some() {
-            digest(&bytes)
+        let (package, toml_digest) = if path.exists() {
+            let bytes = paths::read(&path, 1024 * 1024)?;
+            let package = crate::config::package::parse(&bytes, &skill)?;
+            package.check_release(candidate.version.as_deref())?;
+            let metadata_digest = if package.declaration.package.version.is_some() {
+                digest(&bytes)
+            } else {
+                json_digest(&(digest(&bytes), package.version.to_string()))?
+            };
+            (Some(package.declaration), Some(metadata_digest))
         } else {
-            json_digest(&(digest(&bytes), package.version.to_string()))?
+            crate::config::package::check_frontmatter_release(
+                &skill,
+                candidate.version.as_deref(),
+            )?;
+            (None, None)
         };
-        manifest.validate_deps(&m.dependencies)?;
+        let dependencies = manifest
+            .skill_dependencies(&skill, package.as_ref())?
+            .unwrap_or_default();
+        let metadata_digest = if has_frontmatter_dependencies {
+            json_digest(&(toml_digest, &dependencies))?
+        } else {
+            toml_digest.ok_or_else(|| Error::new("METADATA", "Missing upstream declaration", 1))?
+        };
         Metadata {
             name: skill.name.clone(),
-            license: m.package.license.or_else(|| skill.license.clone()),
+            license: package
+                .and_then(|p| p.package.license)
+                .or_else(|| skill.license.clone()),
             description: Some(skill.description.clone()),
             dependency_metadata: MetadataKind::Upstream,
             metadata_digest: Some(metadata_digest),
-            dependencies: m.dependencies,
+            dependencies,
             diagnostics: vec![],
         }
     } else if let Some(s) = supplements.first() {

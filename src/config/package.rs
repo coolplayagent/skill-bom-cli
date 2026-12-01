@@ -24,12 +24,7 @@ pub fn parse(bytes: &[u8], skill: &SkillFrontmatter) -> Result<Package> {
         .as_deref()
         .map(|value| version(value, TOML_VERSION))
         .transpose()?;
-    let yaml = skill
-        .metadata
-        .as_ref()
-        .and_then(|metadata| metadata.get("version"))
-        .map(|value| version(value, FRONTMATTER_VERSION))
-        .transpose()?;
+    let yaml = frontmatter_version(skill)?;
     if let (Some(toml), Some(yaml)) = (&toml, &yaml)
         && toml != yaml
     {
@@ -53,21 +48,41 @@ pub fn parse(bytes: &[u8], skill: &SkillFrontmatter) -> Result<Package> {
 
 impl Package {
     pub fn check_release(&self, release: Option<&str>) -> Result<()> {
-        if let Some(release) = release
-            && release.parse::<Version>().ok().as_ref() != Some(&self.version)
-        {
-            let field = if self.declaration.package.version.is_some() {
-                TOML_VERSION
-            } else {
-                FRONTMATTER_VERSION
-            };
-            return fail(
-                "VERSION_MISMATCH",
-                format!("{field} differs from selected release {release}"),
-            );
-        }
-        Ok(())
+        let field = if self.declaration.package.version.is_some() {
+            TOML_VERSION
+        } else {
+            FRONTMATTER_VERSION
+        };
+        check_release(&self.version, release, field)
     }
+}
+
+pub fn check_frontmatter_release(skill: &SkillFrontmatter, release: Option<&str>) -> Result<()> {
+    if let Some(version) = frontmatter_version(skill)? {
+        check_release(&version, release, FRONTMATTER_VERSION)?;
+    }
+    Ok(())
+}
+
+fn frontmatter_version(skill: &SkillFrontmatter) -> Result<Option<Version>> {
+    skill
+        .metadata
+        .as_ref()
+        .and_then(|metadata| metadata.values.get("version"))
+        .map(|value| version(value, FRONTMATTER_VERSION))
+        .transpose()
+}
+
+fn check_release(version: &Version, release: Option<&str>, field: &str) -> Result<()> {
+    if let Some(release) = release
+        && release.parse::<Version>().ok().as_ref() != Some(version)
+    {
+        return fail(
+            "VERSION_MISMATCH",
+            format!("{field} differs from selected release {release}"),
+        );
+    }
+    Ok(())
 }
 
 fn version(value: &str, field: &str) -> Result<Version> {
