@@ -73,7 +73,14 @@ pub struct SkillMetadata {
     #[serde(flatten)]
     pub values: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub dependencies: Option<SkillDependencies>,
+    pub dependencies: Option<SkillDependencyMetadata>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum SkillDependencyMetadata {
+    Text(String),
+    Declaration(SkillDependencies),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -90,6 +97,13 @@ pub struct SkillDependency {
 }
 
 impl SkillFrontmatter {
+    pub fn dependencies(&self) -> Option<&SkillDependencies> {
+        match self.metadata.as_ref()?.dependencies.as_ref()? {
+            SkillDependencyMetadata::Text(_) => None,
+            SkillDependencyMetadata::Declaration(declaration) => Some(declaration),
+        }
+    }
+
     pub fn validate(mut self) -> Result<Self> {
         self.name = skill_name(&self.name)?;
         if self.description.trim().is_empty() || self.description.chars().count() > 1024 {

@@ -43,6 +43,12 @@ impl<'a> Provider<'a> {
         })
     }
     pub fn ensure(&mut self, p: &LockedPackage) -> Result<std::path::PathBuf> {
+        self.ensure_skill(p).map(|(root, _)| root)
+    }
+    fn ensure_skill(
+        &mut self,
+        p: &LockedPackage,
+    ) -> Result<(std::path::PathBuf, SkillFrontmatter)> {
         let root = match self.store.get(p) {
             Ok(path) => Ok(path),
             Err(e) if self.http.offline => Err(e),
@@ -61,8 +67,39 @@ impl<'a> Provider<'a> {
                 self.store.get(p)
             }
         }?;
-        store::validate_skill(&root, p)?;
-        Ok(root)
+        let skill = store::validate_skill(&root, p)?;
+        if skill.dependencies().is_some() && !root.join("skill.toml").exists() {
+            crate::config::package::check_frontmatter_release(
+                &skill,
+                p.candidate.version.as_deref(),
+            )
+            .map_err(|e| e.package(&p.source.id()))?;
+        }
+        Ok((root, skill))
+    }
+    pub fn ensure_lock(&mut self, lock: &Lock) -> Result<()> {
+        for (id, package) in &lock.packages {
+            let (_, skill) = self.ensure_skill(package)?;
+            if let Some(frontmatter) = skill.dependencies() {
+                for entry in &frontmatter.skills {
+                    let name = skill_name(&entry.name)?;
+                    let dependency = package
+                        .dependencies
+                        .get(&name)
+                        .and_then(|edge| lock.packages.get(&edge.package))
+                        .ok_or_else(|| {
+                            Error::new(
+                                "LOCK_INVALID",
+                                format!("Lock is missing SKILL.md dependency {name}"),
+                                1,
+                            )
+                            .package(id)
+                        })?;
+                    dependency.check_skill_name(&name)?;
+                }
+            }
+        }
+        Ok(())
     }
 }
 impl SourceProvider for Provider<'_> {
@@ -222,10 +259,7 @@ pub fn metadata(
     if supplements.len() > 1 {
         return fail("METADATA", "Multiple matching supplements");
     }
-    let has_frontmatter_dependencies = skill
-        .metadata
-        .as_ref()
-        .is_some_and(|m| m.dependencies.is_some());
+    let has_frontmatter_dependencies = skill.dependencies().is_some();
     let mut meta = if path.exists() || has_frontmatter_dependencies {
         if !supplements.is_empty() {
             return fail(
@@ -244,6 +278,10 @@ pub fn metadata(
             };
             (Some(package.declaration), Some(metadata_digest))
         } else {
+            crate::config::package::check_frontmatter_release(
+                &skill,
+                candidate.version.as_deref(),
+            )?;
             (None, None)
         };
         let dependencies = manifest

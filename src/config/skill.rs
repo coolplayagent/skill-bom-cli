@@ -91,11 +91,25 @@ pub fn parse(bytes: &[u8]) -> Result<SkillFrontmatter> {
             );
         }
     }
-    if value
-        .pointer("/metadata/dependencies")
-        .is_some_and(serde_json::Value::is_null)
+    if let Some(dependencies) = value.pointer("/metadata/dependencies")
+        && !dependencies.is_string()
     {
-        return fail("SKILL_FORMAT", "metadata.dependencies cannot be null");
+        if !dependencies.is_object() {
+            return fail(
+                "SKILL_FORMAT",
+                "metadata.dependencies must be a string or a YAML mapping",
+            );
+        }
+        if let Some(skills) = dependencies
+            .get("skills")
+            .and_then(serde_json::Value::as_array)
+            && let Some(index) = skills.iter().position(|entry| !entry.is_object())
+        {
+            return fail(
+                "SKILL_FORMAT",
+                format!("metadata.dependencies.skills[{index}] must be a YAML mapping"),
+            );
+        }
     }
     let metadata: SkillFrontmatter = serde_json::from_value(value).map_err(|e| {
         Error::new(

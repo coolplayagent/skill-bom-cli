@@ -42,18 +42,24 @@ fn json(output: Output, code: i32) -> serde_json::Value {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    serde_json::from_slice(if output.stdout.is_empty() {
-        &output.stderr
+    if output.stdout.is_empty() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        serde_json::from_str(stderr.trim_end().lines().last().unwrap_or_default()).unwrap()
     } else {
-        &output.stdout
-    })
-    .unwrap()
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
 }
 #[test]
 fn complete_cli_archive_workflow_and_spdx_schema() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
-    let archive = archive("example", "1.0.0");
+    let archive = zip(&[
+        (
+            "SKILL.md",
+            b"---\nname: example\ndescription: Test skill\nmetadata: {dependencies: legacy advisory}\n---\n",
+        ),
+        ("skill.toml", metadata("example", "1.0.0", "").as_bytes()),
+    ]);
     let hash = digest(&archive);
     let server = Server::new(move |_, _| Reply::bytes("application/zip", archive.clone()));
     write_manifest(root, &format!("{}/skill.zip", server.url), &hash);
@@ -79,7 +85,19 @@ fn complete_cli_archive_workflow_and_spdx_schema() {
     json(run(root, &["install", "--locked", "--format", "json"]), 0);
     assert!(root.join(".agents/skills/example/SKILL.md").exists());
     assert_eq!(std::fs::read(root.join("skills.lock")).unwrap(), lock_bytes);
-    json(run(root, &["install", "--frozen", "--format", "json"]), 0);
+    json(
+        run(
+            root,
+            &[
+                "install",
+                "--frozen",
+                "--strict-metadata",
+                "--format",
+                "json",
+            ],
+        ),
+        0,
+    );
     let tree = run(root, &["tree"]);
     assert!(tree.status.success());
     assert!(String::from_utf8_lossy(&tree.stdout).contains("example 1.0.0"));
@@ -132,11 +150,15 @@ fn complete_cli_archive_workflow_and_spdx_schema() {
 #[test]
 fn frontmatter_only_archives_resolve_direct_and_transitive_registry_dependencies() {
     let fixtures = [
-        ("parser", "skills: [{name: tokenizer, version: '^1'}]"),
-        ("summarizer", "skills: []"),
-        ("tokenizer", "skills: []"),
+        (
+            "parser-package",
+            "parser",
+            "skills: [{name: tokenizer, version: '^1'}]",
+        ),
+        ("summarizer", "summarizer", "skills: []"),
+        ("tokenizer", "tokenizer", "skills: []"),
     ]
-    .map(|(name, deps)| {
+    .map(|(slug, name, deps)| {
         let skill = format!(
             "---\nname: {name}\ndescription: Fixture\nmetadata:\n  dependencies:\n    {deps}\n---\n"
         );
@@ -144,7 +166,7 @@ fn frontmatter_only_archives_resolve_direct_and_transitive_registry_dependencies
         let dir = tempfile::tempdir().unwrap();
         skill_bom::store::extract(&archive, dir.path()).unwrap();
         let files = skill_bom::store::inventory(dir.path()).unwrap();
-        (name, archive, files)
+        (slug, archive, files)
     });
     let root_archive = zip(&[("SKILL.md", b"---\nname: example\ndescription: Test\nmetadata:\n  dependencies:\n    skills: [{name: parser, version: '>=1.0.0'}, {name: summarizer, version: '^1'}]\n---\n")]);
     let hash = digest(&root_archive);
@@ -184,17 +206,22 @@ fn frontmatter_only_archives_resolve_direct_and_transitive_registry_dependencies
         "\n[registries.hub]\nkind='clawhub'\nurl={:?}\n",
         server.url
     ));
-    for name in ["parser", "summarizer", "tokenizer"] {
+    for (name, slug) in [
+        ("parser", "parser-package"),
+        ("summarizer", "summarizer"),
+        ("tokenizer", "tokenizer"),
+    ] {
         text.push_str(&format!(
-            "\n[skill_sources.{name}]\nregistry='hub'\npackage='@owner/{name}'\n"
+            "\n[skill_sources.{name}]\nregistry='hub'\npackage='@owner/{slug}'\n"
         ));
     }
-    std::fs::write(config, text).unwrap();
+    std::fs::write(config, &text).unwrap();
     json(
         run(root, &["install", "--strict-metadata", "--format", "json"]),
         0,
     );
-    let lock = skill_bom::config::read_lock(&root.join("skills.lock")).unwrap();
+    let lock_path = root.join("skills.lock");
+    let mut lock = skill_bom::config::read_lock(&lock_path).unwrap();
     assert_eq!(lock.packages.len(), 4);
     for package in lock.packages.values() {
         assert_eq!(package.candidate.version.as_deref(), Some("1.0.0"));
@@ -205,6 +232,28 @@ fn frontmatter_only_archives_resolve_direct_and_transitive_registry_dependencies
                 .is_file()
         );
     }
+    let wrong = tempfile::tempdir().unwrap();
+    std::fs::write(
+        wrong.path().join("skills.toml"),
+        text.replace("@owner/parser-package", "@owner/summarizer"),
+    )
+    .unwrap();
+    let error = json(
+        run(
+            wrong.path(),
+            &["install", "--strict-metadata", "--format", "json"],
+        ),
+        1,
+    );
+    assert_eq!(error["error"]["code"], "SKILL_NAME_MISMATCH");
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("parser")
+    );
+    assert!(!wrong.path().join("skills.lock").exists());
+    assert!(!wrong.path().join(".agents/skills").exists());
     drop(server);
     json(
         run(
@@ -218,6 +267,19 @@ fn frontmatter_only_archives_resolve_direct_and_transitive_registry_dependencies
             ],
         ),
         0,
+    );
+    let parent = lock
+        .packages
+        .get_mut(&lock.roots["example"].package)
+        .unwrap();
+    let parser = parent.dependencies["parser"].package.clone();
+    let summarizer = parent.dependencies["summarizer"].package.clone();
+    parent.dependencies.get_mut("parser").unwrap().package = summarizer;
+    parent.dependencies.get_mut("summarizer").unwrap().package = parser;
+    skill_bom::config::write_lock(&lock_path, &lock).unwrap();
+    assert_eq!(
+        json(run(root, &["install", "--frozen", "--format", "json"]), 1)["error"]["code"],
+        "SKILL_NAME_MISMATCH"
     );
 }
 

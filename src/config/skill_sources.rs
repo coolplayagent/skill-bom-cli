@@ -47,11 +47,7 @@ impl Manifest {
         skill: &SkillFrontmatter,
         package: Option<&PackageManifest>,
     ) -> Result<Option<BTreeMap<String, Dependency>>> {
-        let Some(frontmatter) = skill
-            .metadata
-            .as_ref()
-            .and_then(|m| m.dependencies.as_ref())
-        else {
+        let Some(frontmatter) = skill.dependencies() else {
             return package
                 .map(|p| {
                     self.validate_deps(&p.dependencies)?;
@@ -71,7 +67,10 @@ impl Manifest {
                 Error::new("SKILL_SOURCE", format!("{field} has no source for {name}"), 2)
                     .hint(&format!("Declare [skill_sources.{name}] with a registry alias and package in skills.toml."))
             })?;
-            let dependency = mapping.dependency(entry.version.clone());
+            let dependency = Dependency {
+                expected_skill_name: Some(name.clone()),
+                ..mapping.dependency(entry.version.clone())
+            };
             self.source(&dependency)
                 .map_err(|e| e.hint(&format!("Check {field} and skill_sources.{name}.")))?;
             if dependencies.insert(name.clone(), dependency).is_some() {
@@ -86,13 +85,7 @@ impl Manifest {
             for (name, d) in &package.dependencies {
                 agrees &= dependencies.get(name).is_some_and(|other| {
                     self.source(d).ok() == self.source(other).ok()
-                        && d.version
-                            .as_deref()
-                            .and_then(|value| value.parse::<semver::VersionReq>().ok())
-                            == other
-                                .version
-                                .as_deref()
-                                .and_then(|value| value.parse::<semver::VersionReq>().ok())
+                        && equivalent_constraints(d.version.as_deref(), other.version.as_deref())
                 });
             }
             if !agrees {
@@ -104,4 +97,18 @@ impl Manifest {
         }
         Ok(Some(dependencies))
     }
+}
+
+fn equivalent_constraints(left: Option<&str>, right: Option<&str>) -> bool {
+    let parse = |value: &str| value.parse::<semver::VersionReq>().ok();
+    let (Some(left), Some(right)) = (left.and_then(parse), right.and_then(parse)) else {
+        return false;
+    };
+    left.comparators
+        .iter()
+        .all(|c| right.comparators.contains(c))
+        && right
+            .comparators
+            .iter()
+            .all(|c| left.comparators.contains(c))
 }

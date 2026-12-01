@@ -58,6 +58,8 @@ fn malformed_fields_and_ambiguous_yaml_fail() {
         "name: review\ndescription: Useful\nmetadata: null",
         "name: review\ndescription: Useful\nmetadata: {dependencies: null}",
         "name: review\ndescription: Useful\nmetadata: {dependencies: {}}",
+        "name: review\ndescription: Useful\nmetadata: {dependencies: [[[helper, '^1']]]}",
+        "name: review\ndescription: Useful\nmetadata: {dependencies: {skills: [[helper, '^1']]}}",
         "name: review\ndescription: Useful\nmetadata: {dependencies: {skills: [], scripts: []}}",
         "name: review\ndescription: Useful\nmetadata: {dependencies: {skills: [{name: helper, version: 1}]}}",
     ] {
@@ -239,6 +241,46 @@ fn package_version_falls_back_to_skill_frontmatter() {
 }
 
 #[test]
+fn frontmatter_only_package_checks_its_optional_version() {
+    let root = tempfile::tempdir().unwrap();
+    let m = manifest();
+    let source = m.source(&dep("review", "=1.2.3")).unwrap();
+    let mut candidate = Candidate {
+        version: Some("1.2.3".into()),
+        revision: Some("a".repeat(40)),
+        selector: "release".into(),
+    };
+    for (release, version, error) in [
+        (Some("1.2.3"), "", None),
+        (Some("1.2.3"), "  version: '1.2.3'\n", None),
+        (
+            Some("1.2.3"),
+            "  version: '2.0.0'\n",
+            Some("VERSION_MISMATCH"),
+        ),
+        (Some("1.2.3"), "  version: '1.2'\n", Some("METADATA")),
+        (None, "  version: '1.2.3'\n", None),
+        (None, "  version: 'invalid'\n", Some("METADATA")),
+    ] {
+        candidate.version = release.map(str::to_owned);
+        std::fs::write(
+            root.path().join("SKILL.md"),
+            format!("---\nname: review\ndescription: Review code\nmetadata:\n{version}  dependencies: {{skills: []}}\n---\n"),
+        )
+        .unwrap();
+        let metadata = sources::metadata(&m, &source, &candidate, root.path(), true);
+        if let Some(code) = error {
+            assert_eq!(metadata.unwrap_err().code, code);
+        } else {
+            assert_eq!(
+                metadata.unwrap().dependency_metadata,
+                MetadataKind::Upstream
+            );
+        }
+    }
+}
+
+#[test]
 fn frontmatter_dependency_mapping_and_dual_declarations() {
     let m = config::Manifest::parse(
         "schema_version=1\n[project]\nname='example'\n[registries.hub]\nkind='clawhub'\nurl='https://example.org'\n[skill_sources.helper]\nregistry='hub'\npackage='@team/helper'\n",
@@ -259,6 +301,31 @@ fn frontmatter_dependency_mapping_and_dual_declarations() {
         .unwrap()
         .unwrap();
     assert_eq!(deps["helper"].package.as_deref(), Some("@team/helper"));
+    assert_eq!(
+        deps["helper"].expected_skill_name.as_deref(),
+        Some("helper")
+    );
+    let mut declaration = package.declaration.clone();
+    declaration.dependencies.get_mut("helper").unwrap().version = Some(">=1.0.0, <2.0.0".into());
+    let reordered = parse(&format!(
+        "{header}\n      - {{name: helper, version: '<2.0.0, >=1.0.0'}}",
+    ))
+    .unwrap();
+    assert!(m.skill_dependencies(&reordered, Some(&declaration)).is_ok());
+    let legacy =
+        parse("name: review\ndescription: Review\nmetadata: {dependencies: 'find assistance'}")
+            .unwrap();
+    assert_eq!(
+        serde_json::to_value(&legacy).unwrap()["metadata"]["dependencies"],
+        "find assistance"
+    );
+    assert!(m.skill_dependencies(&legacy, None).unwrap().is_none());
+    assert_eq!(
+        m.skill_dependencies(&legacy, Some(&declaration))
+            .unwrap()
+            .unwrap(),
+        declaration.dependencies,
+    );
     let empty = parse(&format!("{header} []")).unwrap();
     assert!(
         m.skill_dependencies(&empty, None)

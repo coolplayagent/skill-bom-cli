@@ -167,6 +167,9 @@ pub struct Dependency {
     pub subdir: Option<String>,
     pub tag_pattern: Option<String>,
     pub sha256: Option<String>,
+    /// A canonical name from SKILL.md, reconstructed from verified content when reusing a lock.
+    #[serde(skip)]
+    pub expected_skill_name: Option<String>,
 }
 impl Dependency {
     pub fn request(&self) -> String {
@@ -351,6 +354,22 @@ pub struct LockedPackage {
     pub dependencies: BTreeMap<String, Edge>,
     pub directory: String,
     pub acquisition: Dependency,
+}
+impl LockedPackage {
+    pub fn check_skill_name(&self, expected: &str) -> Result<()> {
+        if self.directory != expected {
+            return Err(Error::new(
+                "SKILL_NAME_MISMATCH",
+                format!(
+                    "SKILL.md dependency {expected} resolves to Skill {}",
+                    self.directory
+                ),
+                1,
+            )
+            .package(&self.source.id()));
+        }
+        Ok(())
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
