@@ -1,6 +1,6 @@
 ---
 name: skill-bom-cli
-description: Manage declared Skill dependencies with the skill-bom CLI. Use for skills.toml, skills.lock, project or global Skill installation, installing dependencies beside an existing local Skill, provenance, drift checks, and JSON or SPDX BOM export.
+description: Manage declared Skill dependencies with the skill-bom CLI. Use for skills.toml, skills.lock, project or global Skill installation, installing missing dependencies before using a local Skill, provenance, drift checks, and JSON or SPDX BOM export.
 metadata:
   version: "0.0.7"
 ---
@@ -46,11 +46,12 @@ mode outside the trusted internal network.
   to inspect the deployment plan first; sync requires online candidate queries.
 - Use `install --dry-run` to review additions, replacements, removals and
   conflicts before a requested deployment.
-- Use `install-deps <skill-directory>` when the user asks to install the
-  dependencies of a Skill already on disk, such as one downloaded or checked
-  out manually. It reads dependency declarations from `skill.toml` or
-  `metadata.dependencies.skills` in `SKILL.md` and installs dependencies in the
-  parent directory. Use `--dry-run` to preview changes. See
+- Before using a local Skill, check for dependencies declared in its `skill.toml`
+  or in `metadata.dependencies.skills` in its `SKILL.md`. If any declared
+  dependency is missing from the parent directory, run
+  `skill-bom install-deps <skill-directory>` to install dependencies alongside the
+  Skill before using it. Skip installation if there are no declared dependencies
+  or all are already present. Use `--dry-run` to preview changes. See
   [dependencies of a local Skill](references/commands.md#dependencies-of-a-local-skill).
 - Select `--agent universal|codex|claude-code|cursor|relayagent` or persist
   `[install].agent`. The default is `.agents/skills/`; RelayAgent uses project
