@@ -1,0 +1,23 @@
+skills/skill-bom-cli/SKILL.md
+  s_c5b2dcc7bf76e2::t_c6bcf868a61e4b 3,8-38,40-42,44,46-50,52,57-58
+  s_c5b2dcc7bf76e2::t_dbf4e650a9382a 43,45,51,53-56
+  s_c5b2dcc7bf76e2::t_ba9d2b8950aad4 39
+skills/skill-bom-cli/skill.toml
+  s_c5b2dcc7bf76e2::t_c6bcf868a61e4b 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6+huawei.4",
+  "base_commit_sha": "cbd23ca45b98ee0eed9bc560c9eafb7837f5e68b",
+  "prompts": {},
+  "sessions": {
+    "s_c5b2dcc7bf76e2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22f27-7da2-74a2-8a76-3c3045df8112",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "l00798124 <liyanqi6@huawei.com>"
+    }
+  }
+}
