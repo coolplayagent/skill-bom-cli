@@ -56,6 +56,9 @@ pub struct Manifest {
     pub dependencies: BTreeMap<String, Dependency>,
     #[serde(default)]
     pub package_metadata: Vec<Supplement>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    local_skill_sources: bool,
 }
 impl Manifest {
     pub fn parse(text: &str) -> Result<Self> {
@@ -65,6 +68,9 @@ impl Manifest {
             e
         })?;
         Ok(m)
+    }
+    pub fn enable_local_skill_sources(&mut self) {
+        self.local_skill_sources = true;
     }
     pub fn validate(&self) -> Result<()> {
         if self.install.target.is_some() && self.install.agent.is_some() {
@@ -138,12 +144,11 @@ impl Manifest {
         Ok(())
     }
     pub fn source(&self, d: &Dependency) -> Result<Source> {
-        if [d.git.is_some(), d.url.is_some(), d.registry.is_some()]
+        let source_count = [d.git.is_some(), d.url.is_some(), d.registry.is_some()]
             .into_iter()
             .filter(|v| *v)
-            .count()
-            != 1
-        {
+            .count();
+        if source_count != 1 && !(source_count == 0 && self.local_skill_sources) {
             return fail(
                 "SOURCE_COMBINATION",
                 "Specify exactly one of git, url, registry",
@@ -208,12 +213,15 @@ impl Manifest {
                 "Registry accepts package and version or tag",
             );
         }
-        let r = self
-            .registries
-            .get(d.registry.as_deref().unwrap_or(""))
-            .ok_or_else(|| Error::new("REGISTRY", "Registry alias must be defined at root", 2))?;
+        let registry = d
+            .registry
+            .as_ref()
+            .and_then(|alias| self.registries.get(alias));
         let p = d.package.as_deref().unwrap_or("");
-        if r.kind == "agentcenter" {
+        let builtin = self.local_skill_sources
+            && registry.is_none()
+            && (d.registry.is_none() || (safe_name(p) && d.version.is_some()));
+        if builtin || registry.is_some_and(|r| r.kind == "agentcenter") {
             if !safe_name(p) || d.tag.is_some() || d.version.is_none() {
                 return fail(
                     "PACKAGE_ID",
@@ -221,11 +229,16 @@ impl Manifest {
                 );
             }
             return Ok(Source::Agentcenter {
-                registry: web_url(&r.url)?,
+                registry: registry
+                    .map(|r| web_url(&r.url))
+                    .transpose()?
+                    .unwrap_or_else(|| auth::AGENTCENTER_ORIGIN.to_owned()),
                 skill_id: p.to_string(),
                 subdir: d.subdir.clone().unwrap_or_default(),
             });
         }
+        let r = registry
+            .ok_or_else(|| Error::new("REGISTRY", "Registry alias must be defined at root", 2))?;
         if d.subdir.is_some() {
             return fail("SOURCE_COMBINATION", "ClawHub does not accept subdir");
         }

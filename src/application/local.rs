@@ -66,7 +66,12 @@ pub(super) fn run(cli: &Cli, directory: &Path, action: Action) -> Result<Output>
     let (directory, skill) = skill_directory(directory)?;
     let dirs = env::directories()?;
     let config_path = if cli.global {
-        Some(dirs.config_dir().join("skills.toml"))
+        let path = dirs.config_dir().join("skills.toml");
+        match std::fs::symlink_metadata(&path) {
+            Ok(_) => Some(path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        }
     } else {
         cli.manifest.as_deref().map(paths::absolute).transpose()?
     };
@@ -74,6 +79,7 @@ pub(super) fn run(cli: &Cli, directory: &Path, action: Action) -> Result<Output>
         Some(path) => config::read_manifest(path)?,
         None => config::Manifest::parse("schema_version = 1\n[project]\nname = 'local-skill'")?,
     };
+    manifest.enable_local_skill_sources();
     manifest.project.name = "local-skill".into();
     manifest.install = config::Install::default();
 

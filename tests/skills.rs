@@ -359,6 +359,85 @@ fn frontmatter_dependency_mapping_and_dual_declarations() {
 }
 
 #[test]
+fn local_dependencies_keep_declared_sources_and_default_to_official_agentcenter() {
+    let configured = "schema_version=1\n[project]\nname='example'\n[registries.hub]\nkind='clawhub'\nurl='https://example.org'\n[skill_sources.mapped]\nregistry='hub'\npackage='@team/mapped'\n";
+    let mut m = config::Manifest::parse(configured).unwrap();
+    let digest = m.digest().unwrap();
+    m.enable_local_skill_sources();
+    assert_eq!(m.digest().unwrap(), digest);
+
+    let frontmatter = |name| {
+        parse(&format!(
+            "name: review\ndescription: Review\nmetadata:\n  version: '1.2.3'\n  dependencies:\n    skills: [{{name: {name}, version: '^1'}}]"
+        ))
+        .unwrap()
+    };
+    let versioned = frontmatter("helper");
+    for (declaration, package_id) in [
+        ("", "helper"),
+        ("package='stable-id'\n", "stable-id"),
+        ("registry='unknown'\npackage='stable-id'\n", "stable-id"),
+    ] {
+        let toml = format!(
+            "schema_version=1\n[package]\nname='review'\n[dependencies.helper]\n{declaration}version='^1'\n"
+        );
+        let package = config::package::parse(toml.as_bytes(), &versioned).unwrap();
+        let toml_only = parse("name: review\ndescription: Review").unwrap();
+        for (skill, declared) in [
+            (&versioned, Some(&package.declaration)),
+            (&toml_only, Some(&package.declaration)),
+        ] {
+            let deps = m.skill_dependencies(skill, declared).unwrap().unwrap();
+            assert_eq!(
+                m.source(&deps["helper"]).unwrap(),
+                Source::Agentcenter {
+                    registry: auth::AGENTCENTER_ORIGIN.into(),
+                    skill_id: package_id.into(),
+                    subdir: String::new(),
+                }
+            );
+        }
+    }
+    let deps = m.skill_dependencies(&versioned, None).unwrap().unwrap();
+    assert_eq!(
+        deps["helper"].expected_skill_name.as_deref(),
+        Some("helper")
+    );
+    assert_eq!(
+        m.source(&deps["helper"]).unwrap().location(),
+        auth::AGENTCENTER_ORIGIN,
+    );
+    let deps = m
+        .skill_dependencies(&frontmatter("mapped"), None)
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        m.source(&deps["mapped"]).unwrap(),
+        Source::Clawhub { .. }
+    ));
+    let unmapped = config::package::parse(
+        b"schema_version=1\n[package]\nname='review'\n[dependencies.mapped]\nversion='^1'\n",
+        &frontmatter("mapped"),
+    )
+    .unwrap();
+    let unrelated = parse("name: review\ndescription: Review").unwrap();
+    let deps = m
+        .skill_dependencies(&unrelated, Some(&unmapped.declaration))
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        m.source(&deps["mapped"]).unwrap(),
+        Source::Clawhub { .. }
+    ));
+    assert_eq!(
+        m.skill_dependencies(&frontmatter("解析"), None)
+            .unwrap_err()
+            .code,
+        "SKILL_SOURCE"
+    );
+}
+
+#[test]
 fn old_cache_and_installed_records_are_auditable_but_not_redeployable() {
     let tmp = tempfile::tempdir().unwrap();
     let cache = Store::new(tmp.path().join("cache"));

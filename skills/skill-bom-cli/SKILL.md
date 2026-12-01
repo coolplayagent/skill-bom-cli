@@ -37,10 +37,10 @@ metadata:
 - 使用本地技能前，检查其 `skill.toml` 或 `SKILL.md` 的 `metadata.dependencies.skills` 中是否声明了依赖。
   如果父目录下缺少任一已声明的依赖，主动在同一父目录中补齐依赖，无需用户另行要求。
   有 `skill.lock` 时运行 `skill-bom install-deps <技能目录> --locked`，否则运行
-  `skill-bom install-deps <技能目录>`。依赖需要按技能名映射、按别名访问注册表或读取补充元数据时，
-  在命令中加上 `--manifest <已批准的配置路径>` 或 `--global`，沿用用户已选定的项目或全局来源配置。
-  自带完整来源的归档或 Git 依赖可以省略该选项。缺少可用的来源配置时，报告缺少的技能来源或注册表配置，
-  然后暂停使用该技能。没有声明依赖或依赖已齐全时，跳过安装。可用 `--dry-run` 预览变更。
+  `skill-bom install-deps <技能目录>`。沿用依赖中明确指定的来源，以及用户通过
+  `--manifest <已批准的配置路径>` 或 `--global` 选定的来源配置。缺少可解析的来源时，
+  自动到华为 AgentCenter 按已声明的 `skillId` 或技能名查找，沿用该站点现有的身份验证。
+  按锁安装时使用锁定的来源和版本。没有声明依赖或依赖已齐全时，跳过安装。可用 `--dry-run` 预览变更。
   安装成功后再使用该技能。安装失败时，报告错误并暂停使用该技能。
 - 需要固定单个技能的依赖版本时，运行 `skill-bom lock --skill <技能目录>`，在该技能目录内生成
   `skill.lock`。生成锁只解析依赖。生成锁与按锁安装使用同一份来源配置。详见[本地技能的依赖](references/commands.md#dependencies-of-a-local-skill)。

@@ -30,7 +30,7 @@ skill-bom install-deps "./local skills/codehub-mr-review" --manifest skills.toml
 
 命令从本地 Skill 的 `skill.toml` 或 `SKILL.md` 读取依赖，将直接和传递依赖平铺到该 Skill 的父目录。目录名应与 `SKILL.md` 的 `name` 一致。预览输出声明路径、目标和新增、恢复、替换、复用或冲突结果，允许填充缓存。
 
-`--manifest PATH` 读取用户批准的 Registry、`[skill_sources]` 和补充元数据。`--global` 改为读取用户配置目录的 `skills.toml`。生成锁和安装均使用本地 Skill 的根依赖及所选配置中的来源。归档和 Git 依赖可以通过包声明直接指定来源。两个命令都从传入的 Skill 目录确定作用域。
+`--manifest PATH` 读取用户批准的 Registry、`[skill_sources]` 和补充元数据。`--global` 读取用户配置目录中的 `skills.toml`（如果存在）。生成锁和安装均优先使用依赖声明中明确指定的来源和所选配置中的技能映射。缺少来源时，默认到华为 AgentCenter 按 `skillId` 精确查找，优先使用 `skill.toml` 的 `package`，否则使用依赖名。Registry 别名未配置且声明提供了有效 `skillId` 和 SemVer 约束时，也使用该默认来源。身份验证方式见 [AgentCenter 使用指南](04-agentcenter.md)。
 
 - **直接安装**使用 `install-deps`，按声明和当前目标的安装记录选择依赖。相同声明的重复安装沿用已安装的版本。声明变化时使用 `--update` 重解析，解析时会尝试兼容其他本地 Skill 使用的版本以及已托管目录。直接安装忽略 Skill 目录下的 `skill.lock`。
 - **按锁安装**先使用 `lock --skill` 解析完整依赖图，在 Skill 自身目录下生成 `skill.lock`。生成锁只写锁文件，可填充内容缓存。将锁与声明一并提交，其他环境用相同的来源配置运行 `install-deps --locked`。命令验证锁与声明匹配，直接复用或获取锁中的精确内容，跳过候选版本查询。锁缺失或声明变化时，重新运行 `lock --skill`。可组合 `--dry-run` 或 `--offline`，其中离线安装要求精确内容已安装或已缓存。`--locked` 和 `--update` 互斥。

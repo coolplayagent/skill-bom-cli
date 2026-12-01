@@ -49,11 +49,15 @@ skill-bom lock --skill "./local skills/codehub-mr-review" --manifest skills.toml
 skill-bom install-deps "./local skills/codehub-mr-review" --manifest skills.toml --locked
 ```
 
-Match the local directory name to the `SKILL.md` name. Supply an approved
-source configuration with `--manifest` or `--global` for Registry aliases
-and frontmatter name mappings. The local declaration supplies all root
-dependencies. The parent directory is the target. Preview prints the target,
-declaration, packages and conflicts. Preview can fill the content cache.
+Match the local directory name to the `SKILL.md` name. Use `--manifest` or
+`--global` to select configured Registry aliases and name mappings. Explicit
+sources take precedence. Without a source or a mapping, the commands use
+Huawei AgentCenter and use the declared `package` as the `skillId`, or the
+dependency name if `package` is absent. An undefined Registry alias can use
+the same default when it supplies a stable `skillId` and a SemVer constraint.
+The local declaration supplies all root dependencies. Its parent directory
+is the target. Preview prints the target, declaration, packages and conflicts.
+Preview can fill the content cache.
 
 The sibling directory's `.skill-bom/state.json` records successful installs,
 including empty declarations. Direct installation uses the local declaration

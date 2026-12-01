@@ -2,6 +2,7 @@
 mod keyring;
 mod login;
 mod session;
+pub use crate::domain::auth::AGENTCENTER_ORIGIN;
 pub use keyring::SystemSecrets;
 pub use login::{LoginGateway, LoginResult, W3Gateway};
 pub use session::Sessions;
@@ -11,7 +12,6 @@ use crate::{env, net};
 use std::fmt;
 use zeroize::Zeroizing;
 
-pub const AGENTCENTER_ORIGIN: &str = "https://agent.huawei.com";
 pub const LOGIN_HINT: &str = "Run skill-bom auth login to authenticate again.";
 
 /// Secrets cannot be serialized, and diagnostics never reveal their contents.

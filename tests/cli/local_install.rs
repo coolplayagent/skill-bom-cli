@@ -443,7 +443,7 @@ fn install_deps_reports_declaration_scope_and_content_errors() {
         metadata(
             "review",
             "1.0.0",
-            "[dependencies.parser]\nregistry='unknown'\npackage='parser'\nversion='^1'\n",
+            "[dependencies.parser]\nregistry='unknown'\npackage='@team/parser'\nversion='^1'\n",
         ),
     )
     .unwrap();
@@ -527,6 +527,48 @@ fn install_deps_reports_declaration_scope_and_content_errors() {
         json(run(root, &args), 1)["error"]["code"],
         "TARGET_OWNERSHIP"
     );
+}
+
+#[test]
+fn local_commands_default_to_agentcenter_without_source_configuration() {
+    let temp = tempfile::tempdir().unwrap();
+    let review = local_skill(temp.path(), "review");
+    let offline = |args: &[&str]| {
+        let mut args = args.to_vec();
+        args.extend(["--offline", "--format", "json"]);
+        assert_eq!(
+            json(run(temp.path(), &args), 2)["error"]["code"],
+            "OFFLINE_MISS"
+        );
+    };
+    std::fs::write(
+        review.join("SKILL.md"),
+        "---\nname: review\ndescription: Review\nmetadata:\n  dependencies:\n    skills:\n      - {name: parser, version: '^1'}\n---\n",
+    )
+    .unwrap();
+    offline(&["install-deps", "review"]);
+    offline(&["lock", "--skill", "review", "--global"]);
+
+    std::fs::write(
+        review.join("SKILL.md"),
+        "---\nname: review\ndescription: Review\n---\n",
+    )
+    .unwrap();
+    for source in ["", "registry='unknown'\npackage='parser-id'\n"] {
+        std::fs::write(
+            review.join("skill.toml"),
+            metadata(
+                "review",
+                "1.0.0",
+                &format!("[dependencies.parser]\n{source}version='^1'\n"),
+            ),
+        )
+        .unwrap();
+        offline(&["install-deps", "review"]);
+        offline(&["lock", "--skill", "review"]);
+    }
+    assert!(!review.join("skill.lock").exists());
+    assert!(!temp.path().join(".skill-bom").exists());
 }
 
 #[test]
