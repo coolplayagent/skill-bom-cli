@@ -6,7 +6,7 @@ use crate::domain::*;
 pub use crate::git;
 use crate::{auth, config::Manifest, net::Http, paths, store};
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub trait SourceProvider {
     fn candidates(&mut self, source: &Source, request: &Dependency) -> Result<Vec<Candidate>>;
@@ -42,27 +42,84 @@ impl<'a> Provider<'a> {
             catalogs: BTreeMap::new(),
         })
     }
-    pub fn ensure(&mut self, p: &LockedPackage) -> Result<std::path::PathBuf> {
+    pub fn ensure(&mut self, p: &LockedPackage) -> Result<PathBuf> {
+        self.ensure_skill(p).map(|(root, _)| root)
+    }
+    fn ensure_skill(&mut self, p: &LockedPackage) -> Result<(PathBuf, SkillFrontmatter)> {
         let root = match self.store.get(p) {
             Ok(path) => Ok(path),
             Err(e) if self.http.offline => Err(e),
             Err(_) => {
-                let restored =
-                    self.materialize(&p.source, &p.candidate, &p.acquisition, Some(p))?;
-                if restored.tree_sha256 != p.tree_sha256
-                    || !store::same_files(&restored.files, &p.files)
-                    || restored.evidence.archive_sha256 != p.evidence.archive_sha256
-                {
+                let temp = tempfile::tempdir()?;
+                let (root, actual, evidence) = self.fetch(
+                    &p.source,
+                    &p.candidate,
+                    &p.acquisition,
+                    p.evidence.archive_sha256.as_deref(),
+                    temp.path(),
+                )?;
+                if actual != p.candidate || evidence.archive_sha256 != p.evidence.archive_sha256 {
                     return fail(
                         "CONTENT_CHANGED",
                         "Remote content differs from the locked content",
                     );
                 }
-                self.store.get(p)
+                self.store.restore(&root, p)
             }
         }?;
-        store::validate_skill(&root, p)?;
-        Ok(root)
+        let skill = store::validate_skill(&root, p)?;
+        if skill.dependencies().is_some() && !root.join("skill.toml").exists() {
+            crate::config::package::check_frontmatter_release(
+                &skill,
+                p.candidate.version.as_deref(),
+            )
+            .map_err(|e| e.package(&p.source.id()))?;
+        }
+        Ok((root, skill))
+    }
+    pub fn ensure_lock(&mut self, lock: &Lock) -> Result<()> {
+        for (id, package) in &lock.packages {
+            let (_, skill) = self.ensure_skill(package)?;
+            lock.check_skill_dependencies(id, &package.dependencies, &skill)?;
+        }
+        Ok(())
+    }
+
+    fn fetch(
+        &self,
+        source: &Source,
+        candidate: &Candidate,
+        request: &Dependency,
+        expected_archive: Option<&str>,
+        dest: &Path,
+    ) -> Result<(PathBuf, Candidate, Evidence)> {
+        match source {
+            Source::Archive { url } => {
+                let (root, evidence) = archive::fetch(&self.http, url, request, dest)?;
+                Ok((root, candidate.clone(), evidence))
+            }
+            Source::Git { repository, subdir } => {
+                git::fetch(repository, subdir, candidate, dest)?;
+                Ok((dest.to_path_buf(), candidate.clone(), Evidence::default()))
+            }
+            Source::Clawhub { .. } => clawhub::fetch_with_auth(
+                &self.http,
+                self.credentials.as_ref(),
+                self.manifest,
+                source,
+                candidate,
+                dest,
+            ),
+            Source::Agentcenter { .. } => agentcenter::fetch_with_auth(
+                &self.http,
+                self.credentials.as_ref(),
+                self.manifest,
+                source,
+                candidate,
+                expected_archive,
+                dest,
+            ),
+        }
     }
 }
 impl SourceProvider for Provider<'_> {
@@ -142,39 +199,11 @@ impl SourceProvider for Provider<'_> {
             );
         }
         let temp = tempfile::tempdir()?;
-        let (root, actual, evidence) = match source {
-            Source::Archive { url } => {
-                let (root, evidence) = archive::fetch(&self.http, url, request, temp.path())?;
-                (root, candidate.clone(), evidence)
-            }
-            Source::Git { repository, subdir } => {
-                git::fetch(repository, subdir, candidate, temp.path())?;
-                (
-                    temp.path().to_path_buf(),
-                    candidate.clone(),
-                    Evidence::default(),
-                )
-            }
-            Source::Clawhub { .. } => clawhub::fetch_with_auth(
-                &self.http,
-                self.credentials.as_ref(),
-                self.manifest,
-                source,
-                candidate,
-                temp.path(),
-            )?,
-            Source::Agentcenter { .. } => agentcenter::fetch_with_auth(
-                &self.http,
-                self.credentials.as_ref(),
-                self.manifest,
-                source,
-                candidate,
-                previous
-                    .filter(|p| p.candidate == *candidate)
-                    .and_then(|p| p.evidence.archive_sha256.as_deref()),
-                temp.path(),
-            )?,
-        };
+        let expected_archive = previous
+            .filter(|p| p.candidate == *candidate)
+            .and_then(|p| p.evidence.archive_sha256.as_deref());
+        let (root, actual, evidence) =
+            self.fetch(source, candidate, request, expected_archive, temp.path())?;
         let meta = metadata(self.manifest, source, &actual, &root, self.strict)?;
         let (hash, files) = self.store.publish(&root)?;
         let p = LockedPackage {
@@ -222,10 +251,7 @@ pub fn metadata(
     if supplements.len() > 1 {
         return fail("METADATA", "Multiple matching supplements");
     }
-    let has_frontmatter_dependencies = skill
-        .metadata
-        .as_ref()
-        .is_some_and(|m| m.dependencies.is_some());
+    let has_frontmatter_dependencies = skill.dependencies().is_some();
     let mut meta = if path.exists() || has_frontmatter_dependencies {
         if !supplements.is_empty() {
             return fail(
@@ -244,6 +270,10 @@ pub fn metadata(
             };
             (Some(package.declaration), Some(metadata_digest))
         } else {
+            crate::config::package::check_frontmatter_release(
+                &skill,
+                candidate.version.as_deref(),
+            )?;
             (None, None)
         };
         let dependencies = manifest

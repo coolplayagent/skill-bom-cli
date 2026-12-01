@@ -31,9 +31,13 @@ Registry token values are never serialized. Public requests are anonymous.
 
 Agent Skills frontmatter name/description are required Agent metadata;
 `skill.toml` and supplement names must agree with the canonical entrypoint name.
-Body text is never interpreted as commands or dependencies. Frontmatter version discrepancies are
-diagnostics. A structured version discrepancy is an error. A revision snapshot
-retains its commit identity even if skill.toml has a version.
+Body text is never interpreted as commands or dependencies. A top-level `version`
+in `SKILL.md` is auxiliary and only produces a diagnostic if it differs from the
+selected release. When `skill.toml` is present, `[package].version` or the nested
+`SKILL.md` `metadata.version` must supply a valid SemVer. If both are present,
+they must agree. The declared version must also match the candidate's SemVer when
+one was selected. A Git revision snapshot retains its full commit identity and
+has no candidate version even when its package declares a version.
 See [Agent Skills compatibility](agent-skills.md) for field validation,
 directory presets and historical-record handling.
 

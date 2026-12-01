@@ -137,6 +137,7 @@ pub(super) fn install(cli: &Cli, directory: &Path, dry_run: bool, update: bool) 
         .transpose()?
         .flatten();
     let installation = local::Installation::new(&skill.name, previous.as_ref(), update)?;
+    let reused = pinned.is_some() && !update;
     let lock = if let Some(pinned) = pinned
         && !update
     {
@@ -190,6 +191,14 @@ pub(super) fn install(cli: &Cli, directory: &Path, dry_run: bool, update: bool) 
     }
     report_warnings(&lock, cli.offline);
     let prepared = installation.prepare(target, &lock)?;
+    if reused && prepared.plan.conflicts.is_empty() {
+        lock.check_skill_dependencies(&skill.name, &lock.roots, &skill)?;
+        for (id, package) in &lock.packages {
+            let root = target.join(&package.directory);
+            let installed = store::validate_skill(&root, package)?;
+            lock.check_skill_dependencies(id, &package.dependencies, &installed)?;
+        }
+    }
     let additions: BTreeSet<_> = prepared
         .plan
         .changes

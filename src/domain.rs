@@ -167,6 +167,9 @@ pub struct Dependency {
     pub subdir: Option<String>,
     pub tag_pattern: Option<String>,
     pub sha256: Option<String>,
+    /// A canonical name from SKILL.md, reconstructed from verified content when reusing a lock.
+    #[serde(skip)]
+    pub expected_skill_name: Option<String>,
 }
 impl Dependency {
     pub fn request(&self) -> String {
@@ -352,6 +355,22 @@ pub struct LockedPackage {
     pub directory: String,
     pub acquisition: Dependency,
 }
+impl LockedPackage {
+    pub fn check_skill_name(&self, expected: &str) -> Result<()> {
+        if self.directory != expected {
+            return Err(Error::new(
+                "SKILL_NAME_MISMATCH",
+                format!(
+                    "SKILL.md dependency {expected} resolves to Skill {}",
+                    self.directory
+                ),
+                1,
+            )
+            .package(&self.source.id()));
+        }
+        Ok(())
+    }
+}
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Lock {
@@ -362,6 +381,31 @@ pub struct Lock {
     pub packages: BTreeMap<String, LockedPackage>,
 }
 impl Lock {
+    pub fn check_skill_dependencies(
+        &self,
+        parent: &str,
+        edges: &BTreeMap<String, Edge>,
+        skill: &SkillFrontmatter,
+    ) -> Result<()> {
+        if let Some(frontmatter) = skill.dependencies() {
+            for entry in &frontmatter.skills {
+                let name = skill_name(&entry.name)?;
+                let dependency = edges
+                    .get(&name)
+                    .and_then(|edge| self.packages.get(&edge.package))
+                    .ok_or_else(|| {
+                        Error::new(
+                            "LOCK_INVALID",
+                            format!("Lock is missing SKILL.md dependency {name}"),
+                            1,
+                        )
+                        .package(parent)
+                    })?;
+                dependency.check_skill_name(&name)?;
+            }
+        }
+        Ok(())
+    }
     pub fn validate(&self) -> Result<()> {
         if self.schema_version != SCHEMA || self.resolver_version != RESOLVER {
             return fail("SCHEMA_VERSION", "Unsupported lock or resolver version");

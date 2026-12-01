@@ -167,10 +167,11 @@ impl<'a, P: SourceProvider> Resolver<'a, P> {
                             1,
                         ));
                     }
-                    if let Some(package) = selected.get(id)
-                        && !compatible(package, reqs)
-                    {
-                        return Err(conflict(id, reqs));
+                    if let Some(package) = selected.get(id) {
+                        if !compatible(package, reqs) {
+                            return Err(conflict(id, reqs));
+                        }
+                        check_skill_names(package, reqs)?;
                     }
                 }
                 Ok(requirements
@@ -293,10 +294,26 @@ fn compatible(p: &LockedPackage, reqs: &[Requirement]) -> bool {
             }
     })
 }
+fn check_skill_names(p: &LockedPackage, reqs: &[Requirement]) -> Result<()> {
+    for r in reqs {
+        if let Some(expected) = &r.dependency.expected_skill_name {
+            p.check_skill_name(expected).map_err(|e| {
+                let mut e = e.phase("resolution");
+                e.chains.push(r.chain.clone());
+                e
+            })?;
+        }
+    }
+    Ok(())
+}
 pub(crate) fn backtrack(e: &Error) -> bool {
     matches!(
         e.code.as_str(),
-        "VERSION_CONFLICT" | "DEPENDENCY_CYCLE" | "DIRECTORY_CONFLICT" | "INSTALL_CONFLICT"
+        "VERSION_CONFLICT"
+            | "DEPENDENCY_CYCLE"
+            | "DIRECTORY_CONFLICT"
+            | "SKILL_NAME_MISMATCH"
+            | "INSTALL_CONFLICT"
     )
 }
 fn conflict(id: &str, reqs: &[Requirement]) -> Error {

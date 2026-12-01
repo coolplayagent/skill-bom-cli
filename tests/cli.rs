@@ -1,13 +1,15 @@
 mod common;
+#[path = "cli/local_install.rs"]
+mod local_install;
 use common::{
     http::{Reply, Server},
     *,
 };
-use skill_bom::domain::digest;
+use skill_bom::{config, domain::digest, process};
 use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::{
-    Arc, OnceLock,
+    Arc,
     atomic::{AtomicBool, Ordering},
 };
 
@@ -22,431 +24,18 @@ fn local_skill(parent: &Path, name: &str) -> std::path::PathBuf {
     path
 }
 
-#[test]
-fn install_deps_deploys_siblings_and_keeps_shared_pins() {
-    let data = tempfile::tempdir().unwrap();
-    let cwd = tempfile::tempdir().unwrap();
-    let target = data.path().join("skills with spaces");
-    let review = local_skill(&target, "review");
-    let other = local_skill(&target, "other");
-    let unrelated = local_skill(&target, "unrelated");
-    let child = archive("tokenizer", "1.0.0");
-    let child_hash = digest(&child);
-    let newer = archive("parser", "2.0.0");
-    let newer_hash = digest(&newer);
-    let parser = Arc::new(OnceLock::<Vec<u8>>::new());
-    let parser_bytes = parser.clone();
-    let server = Server::new(move |path, _| match path {
-        "/parser.zip" => Reply::bytes("application/zip", parser_bytes.get().unwrap().clone()),
-        "/tokenizer.zip" => Reply::bytes("application/zip", child.clone()),
-        "/newer.zip" => Reply::bytes("application/zip", newer.clone()),
-        _ => Reply::status(404, "unexpected fixture request"),
-    });
-    let archive_dep = |alias: &str, file: &str, version: &str, hash: &str| {
-        format!(
-            "[dependencies.{alias}]\nurl='{}/{file}.zip'\nsha256='{hash}'\nversion='={version}'\n",
-            server.url
-        )
-    };
-    parser
-        .set(zip(&[
-            ("SKILL.md", b"---\nname: parser\ndescription: Parser\n---\n"),
-            (
-                "skill.toml",
-                metadata(
-                    "parser",
-                    "1.0.0",
-                    &archive_dep("tokenizer", "tokenizer", "1.0.0", &child_hash),
-                )
-                .as_bytes(),
-            ),
-        ]))
-        .unwrap();
-    let shared = archive_dep("parser", "parser", "1.0.0", &digest(parser.get().unwrap()));
-    let review_toml = metadata("review", "1.0.0", &shared);
-    std::fs::write(review.join("skill.toml"), &review_toml).unwrap();
-    std::fs::write(
-        other.join("skill.toml"),
-        metadata("other", "1.0.0", &shared),
-    )
-    .unwrap();
-    std::fs::write(
-        cwd.path().join("sources.toml"),
-        format!(
-            "schema_version=1\n[project]\nname='test'\n{}",
-            archive_dep("ignored", "unexpected", "1.0.0", &child_hash)
-        ),
-    )
-    .unwrap();
-    let invoke = |path: &Path, flags: &[&str]| {
-        let mut args = vec![
-            "install-deps",
-            path.to_str().unwrap(),
-            "--format",
-            "json",
-            "--manifest",
-            "sources.toml",
-            "--strict-metadata",
-        ];
-        args.extend(flags);
-        run(cwd.path(), &args)
-    };
-    let preview = json(invoke(&review, &["--dry-run"]), 0);
-    assert_eq!(preview["target"], target.to_str().unwrap());
-    assert_eq!(preview["packages"].as_array().unwrap().len(), 2);
-    assert_eq!(preview["changes"][0]["directory"], "parser");
-    assert!(!target.join(".skill-bom").exists());
-    assert!(!target.join("parser").exists());
-    let result = json(invoke(&review, &[]), 0);
-    assert_eq!(result["packages"].as_array().unwrap().len(), 2);
-    assert!(target.join("parser/SKILL.md").exists());
-    assert!(target.join("tokenizer/SKILL.md").exists());
-    assert_eq!(
-        std::fs::read_to_string(review.join("skill.toml")).unwrap(),
-        review_toml
-    );
-    assert!(unrelated.join("SKILL.md").exists());
-    assert!(!cwd.path().join("sources.lock").exists());
-    let requests = server.requests.load(Ordering::SeqCst);
-    let state = target.join(".skill-bom/state.json");
-    let pinned = std::fs::read(&state).unwrap();
-    let repeat = json(invoke(&review, &["--offline"]), 0);
-    assert_eq!(repeat["packages"][0]["action"], "reuse");
-    assert_eq!(std::fs::read(&state).unwrap(), pinned);
-    assert_eq!(
-        json(invoke(&other, &["--offline"]), 0)["changes"],
-        serde_json::json!([])
-    );
-    assert_eq!(server.requests.load(Ordering::SeqCst), requests);
-    let record: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&state).unwrap()).unwrap();
-    assert_eq!(record["local_roots"].as_object().unwrap().len(), 2);
-
-    let upgrade = archive_dep("parser", "newer", "2.0.0", &newer_hash);
-    std::fs::write(
-        other.join("skill.toml"),
-        metadata("other", "1.0.0", &upgrade),
-    )
-    .unwrap();
-    assert_eq!(
-        json(invoke(&other, &[]), 1)["error"]["code"],
-        "MANIFEST_CHANGED"
-    );
-    let conflict = json(invoke(&other, &["--update"]), 1);
-    assert!(
-        conflict["conflicts"][0]
-            .as_str()
-            .unwrap()
-            .contains("parser")
-    );
-    let self_archive = archive_dep("self", "parser", "1.0.0", &digest(parser.get().unwrap()));
-    std::fs::write(other.join("skill.toml"), metadata("other", "1.0.0", "")).unwrap();
-    json(invoke(&other, &["--update", "--offline"]), 0);
-    assert!(target.join("parser/SKILL.md").exists());
-    assert!(target.join("tokenizer/SKILL.md").exists());
-
-    let separate = data.path().join("separate");
-    let parser_root = local_skill(&separate, "parser");
-    std::fs::write(
-        parser_root.join("skill.toml"),
-        metadata("parser", "1.0.0", &self_archive),
-    )
-    .unwrap();
-    assert_eq!(
-        json(invoke(&parser_root, &["--dry-run"]), 1)["packages"][0]["action"],
-        "blocked"
-    );
-    assert!(!separate.join(".skill-bom").exists());
-    std::fs::write(target.join("parser/SKILL.md"), "changed locally").unwrap();
-    assert!(
-        json(invoke(&review, &["--offline"]), 1)["conflicts"][0]
-            .as_str()
-            .unwrap()
-            .contains("modified")
-    );
-}
-
-#[test]
-fn install_deps_reports_declaration_scope_and_content_errors() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
-    let review = local_skill(root, "review");
-    let declaration = review.join("skill.toml");
-    let invoke = |flags: &[&str]| {
-        let mut args = vec!["install-deps", "review", "--format", "json"];
-        args.extend(flags);
-        run(root, &args)
-    };
-    assert_eq!(json(invoke(&[]), 2)["error"]["code"], "LOCAL_DECLARATION");
-    std::fs::write(&declaration, "invalid TOML").unwrap();
-    assert_eq!(json(invoke(&[]), 2)["error"]["code"], "METADATA");
-    std::fs::write(
-        &declaration,
-        metadata(
-            "review",
-            "1.0.0",
-            "[dependencies.parser]\nregistry='unknown'\npackage='parser'\nversion='^1'\n",
-        ),
-    )
-    .unwrap();
-    let unknown = json(invoke(&[]), 2)["error"].clone();
-    assert_eq!(unknown["code"], "REGISTRY");
-    assert!(unknown["hint"].as_str().unwrap().contains("--manifest"));
-    assert_eq!(
-        json(invoke(&["--target", "other"]), 2)["error"]["code"],
-        "SCOPE"
-    );
-    std::fs::write(&declaration, metadata("review", "1.0.0", "")).unwrap();
-    assert_eq!(
-        json(invoke(&["--offline", "--dry-run"]), 0)["packages"],
-        serde_json::json!([])
-    );
-    assert!(!root.join(".skill-bom").exists());
-    assert_eq!(
-        json(invoke(&["--offline"]), 0)["packages"],
-        serde_json::json!([])
-    );
-    let state = root.join(".skill-bom/state.json");
-    let pinned_empty = std::fs::read(&state).unwrap();
-    let installed: serde_json::Value = serde_json::from_slice(&pinned_empty).unwrap();
-    assert_eq!(
-        installed["local_roots"]["review"]["dependencies"],
-        serde_json::json!({})
-    );
-
-    let bytes = zip(&[("SKILL.md", b"---\nname: parser\ndescription: Parser\n---\n")]);
-    let sha = digest(&bytes);
-    let server = Server::new(move |_, _| Reply::bytes("application/zip", bytes.clone()));
-    std::fs::write(
-        &declaration,
-        metadata(
-            "review",
-            "1.0.0",
-            &format!(
-                "[dependencies.parser]\nurl='{}/parser.zip'\nsha256='{sha}'\nversion='=1.0.0'\n",
-                server.url
-            ),
-        ),
-    )
-    .unwrap();
-    assert_eq!(json(invoke(&[]), 1)["error"]["code"], "MANIFEST_CHANGED");
-    assert_eq!(
-        json(invoke(&["--strict-metadata", "--update"]), 1)["error"]["code"],
-        "METADATA_UNKNOWN"
-    );
-    let unmanaged = local_skill(root, "parser");
-    let conflict = json(invoke(&["--update"]), 1);
-    assert!(
-        conflict["conflicts"][0]
-            .as_str()
-            .unwrap()
-            .contains("Unmanaged")
-    );
-    assert_eq!(std::fs::read(state).unwrap(), pinned_empty);
-    std::fs::remove_dir_all(unmanaged).unwrap();
-    json(invoke(&["--update"]), 0);
-    assert_eq!(
-        json(invoke(&["--strict-metadata", "--offline"]), 1)["error"]["code"],
-        "METADATA_UNKNOWN"
-    );
-    let manifest = root.join("skills.toml");
-    std::fs::write(&manifest, "schema_version=1\n[project]\nname='test'\n").unwrap();
-    assert_eq!(
-        json(run(root, &["list", "--target", ".", "--format", "json"]), 1)["error"]["code"],
-        "TARGET_OWNERSHIP"
-    );
-    json(
-        run(
-            root,
-            &["install", "--target", "project", "--format", "json"],
-        ),
-        0,
-    );
-    let project = local_skill(&root.join("project"), "review");
-    std::fs::write(project.join("skill.toml"), metadata("review", "1.0.0", "")).unwrap();
-    let args = ["install-deps", "project/review", "--format", "json"];
-    assert_eq!(
-        json(run(root, &args), 1)["error"]["code"],
-        "TARGET_OWNERSHIP"
-    );
-}
-
-#[test]
-fn install_deps_backtracks_around_shared_pins_and_can_update_private_pins() {
-    let fixtures = [
-        ("parser", "1.0.0"),
-        ("parser", "2.0.0"),
-        ("composer", "1.0.0"),
-        ("composer", "2.0.0"),
-        ("composer", "3.0.0"),
-    ]
-    .map(|(slug, version)| {
-        let name = if slug == "parser" || version == "3.0.0" {
-            "文档解析"
-        } else {
-            slug
-        };
-        let deps = if name == "composer" {
-            format!("[dependencies.parser]\nregistry='hub'\npackage='@owner/parser'\nversion='={version}'\n")
-        } else {
-            String::new()
-        };
-        let skill = format!("---\nname: {name}\ndescription: Fixture\n---\n");
-        let archive = zip(&[
-            ("SKILL.md", skill.as_bytes()),
-            ("skill.toml", metadata(name, version, &deps).as_bytes()),
-        ]);
-        let dir = tempfile::tempdir().unwrap();
-        skill_bom::store::extract(&archive, dir.path()).unwrap();
-        let files = skill_bom::store::inventory(dir.path()).unwrap();
-        (slug, version, archive, files)
-    });
-    let block_parser_requests = Arc::new(AtomicBool::new(false));
-    let blocked = Arc::clone(&block_parser_requests);
-    let server = Server::new(move |path, _| {
-        let url = url::Url::parse(&format!("http://127.0.0.1{path}")).unwrap();
-        let segments: Vec<_> = url.path_segments().unwrap().collect();
-        let query: std::collections::BTreeMap<_, _> = url.query_pairs().collect();
-        if blocked.load(Ordering::SeqCst)
-            && (segments.get(3) == Some(&"parser")
-                || query.get("slug").is_some_and(|slug| slug == "parser"))
-        {
-            return Reply::status(
-                500,
-                "shared parser should be resolved without a Registry request",
-            );
-        }
-        let find = |slug: &str, version: &str| {
-            fixtures
-                .iter()
-                .find(|(s, v, _, _)| *s == slug && *v == version)
-                .unwrap()
-        };
-        match segments.as_slice() {
-            ["api", "v1", "download"] => {
-                let (_, _, archive, _) = find(&query["slug"], &query["version"]);
-                Reply::bytes("application/zip", archive.clone())
-            }
-            ["api", "v1", "skills", slug, "versions", version] => {
-                let (_, _, _, files) = find(slug, version);
-                Reply::json(
-                    serde_json::json!({"skill":{"slug":slug},"version":{"version":version,"files":files}}),
-                )
-            }
-            ["api", "v1", "skills", slug, "versions"] => {
-                let items: Vec<_> = fixtures
-                    .iter()
-                    .filter(|(s, _, _, _)| s == slug)
-                    .map(|(_, version, _, _)| serde_json::json!({"version":version}))
-                    .collect();
-                Reply::json(serde_json::json!({"items":items,"nextCursor":null}))
-            }
-            ["api", "v1", "skills", slug] => Reply::json(
-                serde_json::json!({"skill":{"slug":slug},"owner":{"handle":"owner"},"latestVersion":{"version":"2.0.0"}}),
-            ),
-            _ => Reply::status(404, "unexpected fixture request"),
-        }
-    });
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
-    std::fs::write(
-        root.join("sources.toml"),
-        format!(
-            "schema_version=1\n[project]\nname='test'\n[registries.hub]\nkind='clawhub'\nurl={:?}\n[skill_sources.\"文档解析\"]\nregistry='hub'\npackage='@owner/parser'\n",
-            server.url
-        ),
-    )
-    .unwrap();
-    let set_parser = |skill: &Path, version: &str| {
-        std::fs::write(
-            skill.join("SKILL.md"),
-            format!("---\nname: owner\ndescription: Fixture\nmetadata:\n  dependencies:\n    skills: [{{name: 文档解析, version: '={version}'}}]\n---\n"),
-        )
-        .unwrap();
-    };
-    let invoke = |skill: &Path, flags: &[&str], exit| {
-        let mut args = vec![
-            "install-deps",
-            skill.to_str().unwrap(),
-            "--manifest",
-            "sources.toml",
-            "--format",
-            "json",
-        ];
-        args.extend(flags);
-        json(run(root, &args), exit)
-    };
-    let shared = root.join("shared");
-    let owner = local_skill(&shared, "owner");
-    set_parser(&owner, "1.0.0");
-    invoke(&owner, &[], 0);
-    assert_eq!(
-        invoke(&owner, &["--offline"], 0)["packages"][0]["directory"],
-        "文档解析"
-    );
-    block_parser_requests.store(true, Ordering::SeqCst);
-    let client = local_skill(&shared, "client");
-    std::fs::write(
-        client.join("skill.toml"),
-        metadata(
-            "client",
-            "1.0.0",
-            "[dependencies.composer]\nregistry='hub'\npackage='@owner/composer'\nversion='>=1'\n",
-        ),
-    )
-    .unwrap();
-    let result = invoke(&client, &[], 0);
-    assert_eq!(result["changes"].as_array().unwrap().len(), 1);
-    let composer = std::fs::read_to_string(shared.join("composer/skill.toml")).unwrap();
-    assert!(composer.contains("version=\"1.0.0\""));
-    set_parser(&owner, "2.0.0");
-    let denied = invoke(&owner, &["--update"], 1);
-    assert!(
-        denied["conflicts"][0]
-            .as_str()
-            .unwrap()
-            .contains("文档解析")
-    );
-    block_parser_requests.store(false, Ordering::SeqCst);
-
-    let private = root.join("private");
-    let owner = local_skill(&private, "owner");
-    set_parser(&owner, "1.0.0");
-    invoke(&owner, &[], 0);
-    set_parser(&owner, "2.0.0");
-    let result = invoke(&owner, &["--update"], 0);
-    assert_eq!(result["packages"][0]["action"], "replace");
-    let parser = private.join("文档解析/skill.toml");
-    let version_two = std::fs::read_to_string(&parser).unwrap();
-    assert!(version_two.contains("version=\"2.0.0\""));
-    std::fs::write(
-        owner.join("SKILL.md"),
-        "---\nname: owner\ndescription: Fixture\nmetadata:\n  dependencies:\n    skills: []\n---\n",
-    )
-    .unwrap();
-    assert_eq!(
-        invoke(&owner, &["--update"], 0)["packages"],
-        serde_json::json!([])
-    );
-    assert_eq!(std::fs::read_to_string(&parser).unwrap(), version_two);
-    set_parser(&owner, "1.0.0");
-    let result = invoke(&owner, &["--update"], 0);
-    assert_eq!(result["packages"][0]["action"], "replace");
-    assert!(
-        std::fs::read_to_string(parser)
-            .unwrap()
-            .contains("version=\"1.0.0\"")
-    );
-}
-
 fn run(root: &Path, args: &[&str]) -> Output {
+    command(root, args).output().unwrap()
+}
+fn command(root: &Path, args: &[&str]) -> Command {
     let binary = Path::new(env!("CARGO_BIN_EXE_skill-bom"));
     let binary = if binary.is_absolute() {
         binary.to_path_buf()
     } else {
         std::env::current_dir().unwrap().join(binary)
     };
-    Command::new(binary)
+    let mut command = Command::new(binary);
+    command
         .args(args)
         .current_dir(root)
         .env("SKILL_BOM_HOME", root.join("test-home"))
@@ -459,9 +48,8 @@ fn run(root: &Path, args: &[&str]) -> Output {
         .env("HTTP_PROXY", "http://127.0.0.1:1")
         .env("ALL_PROXY", "http://127.0.0.1:1")
         .env_remove("NO_PROXY")
-        .env_remove("no_proxy")
-        .output()
-        .unwrap()
+        .env_remove("no_proxy");
+    command
 }
 fn json(output: Output, code: i32) -> serde_json::Value {
     assert_eq!(
@@ -479,11 +67,90 @@ fn json(output: Output, code: i32) -> serde_json::Value {
         serde_json::from_slice(&output.stdout).unwrap()
     }
 }
+
+#[test]
+fn git_revision_lock_keeps_commit_with_frontmatter_version_fallback() {
+    let project = tempfile::tempdir().unwrap();
+    let repository = tempfile::tempdir().unwrap();
+    let repo = repository.path();
+    let helper = archive("helper", "1.0.0");
+    let hash = digest(&helper);
+    let server = Server::new(move |_, _| Reply::bytes("application/zip", helper.clone()));
+    std::fs::write(
+        repo.join("SKILL.md"),
+        "---\nname: review\ndescription: Test skill\nmetadata: {version: '1.2.3'}\n---\n",
+    )
+    .unwrap();
+    std::fs::write(
+        repo.join("skill.toml"),
+        format!(
+            "schema_version=1\n[package]\nname='review'\n[dependencies.helper]\nurl={:?}\nversion='=1.0.0'\nsha256='{hash}'\n",
+            format!("{}/helper.zip", server.url)
+        ),
+    )
+    .unwrap();
+    process::git(Some(repo), &["init", "--quiet"]).unwrap();
+    process::git(Some(repo), &["add", "SKILL.md", "skill.toml"]).unwrap();
+    process::git(
+        Some(repo),
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "-m",
+            "fixture",
+        ],
+    )
+    .unwrap();
+    process::git(Some(repo), &["tag", "--no-sign", "fixture-revision"]).unwrap();
+    let commit =
+        String::from_utf8(process::git(Some(repo), &["rev-parse", "HEAD"]).unwrap()).unwrap();
+    let remote = "https://example.invalid/review";
+    std::fs::write(
+        project.path().join("skills.toml"),
+        format!("schema_version=1\n[project]\nname='test'\n[dependencies.review]\ngit='{remote}'\nrev='fixture-revision'\n"),
+    )
+    .unwrap();
+    let file_url = url::Url::from_file_path(repo).unwrap();
+    let output = command(
+        project.path(),
+        &["lock", "--format", "json", "--strict-metadata"],
+    )
+    .env("GIT_CONFIG_COUNT", "1")
+    .env("GIT_CONFIG_KEY_0", format!("url.{file_url}.insteadOf"))
+    .env("GIT_CONFIG_VALUE_0", remote)
+    .output()
+    .unwrap();
+    assert_eq!(json(output, 0)["packages"], 2);
+    let lock = config::read_lock(&project.path().join("skills.lock")).unwrap();
+    let review = &lock.packages[&lock.roots["review"].package];
+    assert_eq!(review.candidate.revision.as_deref(), Some(commit.trim()));
+    assert_eq!(review.candidate.selector, "fixture-revision");
+    assert!(review.candidate.version.is_none());
+    assert_eq!(
+        lock.packages[&review.dependencies["helper"].package]
+            .metadata
+            .name,
+        "helper"
+    );
+}
+
 #[test]
 fn complete_cli_archive_workflow_and_spdx_schema() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
-    let archive = archive("example", "1.0.0");
+    let archive = zip(&[
+        (
+            "SKILL.md",
+            b"---\nname: example\ndescription: Test skill\nmetadata: {dependencies: legacy advisory}\n---\n",
+        ),
+        ("skill.toml", metadata("example", "1.0.0", "").as_bytes()),
+    ]);
     let hash = digest(&archive);
     let server = Server::new(move |_, _| Reply::bytes("application/zip", archive.clone()));
     write_manifest(root, &format!("{}/skill.zip", server.url), &hash);
@@ -509,7 +176,19 @@ fn complete_cli_archive_workflow_and_spdx_schema() {
     json(run(root, &["install", "--locked", "--format", "json"]), 0);
     assert!(root.join(".agents/skills/example/SKILL.md").exists());
     assert_eq!(std::fs::read(root.join("skills.lock")).unwrap(), lock_bytes);
-    json(run(root, &["install", "--frozen", "--format", "json"]), 0);
+    json(
+        run(
+            root,
+            &[
+                "install",
+                "--frozen",
+                "--strict-metadata",
+                "--format",
+                "json",
+            ],
+        ),
+        0,
+    );
     let tree = run(root, &["tree"]);
     assert!(tree.status.success());
     assert!(String::from_utf8_lossy(&tree.stdout).contains("example 1.0.0"));
@@ -562,11 +241,15 @@ fn complete_cli_archive_workflow_and_spdx_schema() {
 #[test]
 fn frontmatter_only_archives_resolve_direct_and_transitive_registry_dependencies() {
     let fixtures = [
-        ("parser", "skills: [{name: tokenizer, version: '^1'}]"),
-        ("summarizer", "skills: []"),
-        ("tokenizer", "skills: []"),
+        (
+            "parser-package",
+            "parser",
+            "skills: [{name: tokenizer, version: '^1'}]",
+        ),
+        ("summarizer", "summarizer", "skills: []"),
+        ("tokenizer", "tokenizer", "skills: []"),
     ]
-    .map(|(name, deps)| {
+    .map(|(slug, name, deps)| {
         let skill = format!(
             "---\nname: {name}\ndescription: Fixture\nmetadata:\n  dependencies:\n    {deps}\n---\n"
         );
@@ -574,7 +257,7 @@ fn frontmatter_only_archives_resolve_direct_and_transitive_registry_dependencies
         let dir = tempfile::tempdir().unwrap();
         skill_bom::store::extract(&archive, dir.path()).unwrap();
         let files = skill_bom::store::inventory(dir.path()).unwrap();
-        (name, archive, files)
+        (slug, archive, files)
     });
     let root_archive = zip(&[("SKILL.md", b"---\nname: example\ndescription: Test\nmetadata:\n  dependencies:\n    skills: [{name: parser, version: '>=1.0.0'}, {name: summarizer, version: '^1'}]\n---\n")]);
     let hash = digest(&root_archive);
@@ -614,9 +297,13 @@ fn frontmatter_only_archives_resolve_direct_and_transitive_registry_dependencies
         "\n[registries.hub]\nkind='clawhub'\nurl={:?}\n",
         server.url
     ));
-    for name in ["parser", "summarizer", "tokenizer"] {
+    for (name, slug) in [
+        ("parser", "parser-package"),
+        ("summarizer", "summarizer"),
+        ("tokenizer", "tokenizer"),
+    ] {
         text.push_str(&format!(
-            "\n[skill_sources.{name}]\nregistry='hub'\npackage='@owner/{name}'\n"
+            "\n[skill_sources.{name}]\nregistry='hub'\npackage='@owner/{slug}'\n"
         ));
     }
     std::fs::write(config, &text).unwrap();
@@ -624,7 +311,8 @@ fn frontmatter_only_archives_resolve_direct_and_transitive_registry_dependencies
         run(root, &["install", "--strict-metadata", "--format", "json"]),
         0,
     );
-    let lock = skill_bom::config::read_lock(&root.join("skills.lock")).unwrap();
+    let lock_path = root.join("skills.lock");
+    let mut lock = skill_bom::config::read_lock(&lock_path).unwrap();
     assert_eq!(lock.packages.len(), 4);
     for package in lock.packages.values() {
         assert_eq!(package.candidate.version.as_deref(), Some("1.0.0"));
@@ -643,7 +331,7 @@ fn frontmatter_only_archives_resolve_direct_and_transitive_registry_dependencies
     .unwrap();
     let global_config = root.join("test-home/config");
     std::fs::create_dir_all(&global_config).unwrap();
-    std::fs::write(global_config.join("skills.toml"), text).unwrap();
+    std::fs::write(global_config.join("skills.toml"), &text).unwrap();
     let local_install = json(
         run(
             root,
@@ -661,6 +349,29 @@ fn frontmatter_only_archives_resolve_direct_and_transitive_registry_dependencies
     assert_eq!(local_install["changes"].as_array().unwrap().len(), 2);
     assert!(root.join("other skills/tokenizer/SKILL.md").exists());
     assert!(!root.join("other skills/summarizer").exists());
+
+    let wrong = tempfile::tempdir().unwrap();
+    std::fs::write(
+        wrong.path().join("skills.toml"),
+        text.replace("@owner/parser-package", "@owner/summarizer"),
+    )
+    .unwrap();
+    let error = json(
+        run(
+            wrong.path(),
+            &["install", "--strict-metadata", "--format", "json"],
+        ),
+        1,
+    );
+    assert_eq!(error["error"]["code"], "SKILL_NAME_MISMATCH");
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("parser")
+    );
+    assert!(!wrong.path().join("skills.lock").exists());
+    assert!(!wrong.path().join(".agents/skills").exists());
     drop(server);
     json(
         run(
@@ -674,6 +385,19 @@ fn frontmatter_only_archives_resolve_direct_and_transitive_registry_dependencies
             ],
         ),
         0,
+    );
+    let parent = lock
+        .packages
+        .get_mut(&lock.roots["example"].package)
+        .unwrap();
+    let parser = parent.dependencies["parser"].package.clone();
+    let summarizer = parent.dependencies["summarizer"].package.clone();
+    parent.dependencies.get_mut("parser").unwrap().package = summarizer;
+    parent.dependencies.get_mut("summarizer").unwrap().package = parser;
+    skill_bom::config::write_lock(&lock_path, &lock).unwrap();
+    assert_eq!(
+        json(run(root, &["install", "--frozen", "--format", "json"]), 1)["error"]["code"],
+        "SKILL_NAME_MISMATCH"
     );
 }
 
