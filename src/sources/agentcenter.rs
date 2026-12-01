@@ -239,12 +239,7 @@ pub fn fetch_with_auth(
         );
     }
     store::extract(&response.bytes, dest)?;
-    let root = if subdir.is_empty() {
-        dest.to_path_buf()
-    } else {
-        dest.join(paths::relative(subdir)?)
-    };
-    store::entrypoint(&root)?;
+    let root = skill_root(dest, subdir)?;
     Ok((
         root,
         candidate.clone(),
@@ -253,4 +248,22 @@ pub fn fetch_with_auth(
             ..Evidence::default()
         },
     ))
+}
+
+fn skill_root(dest: &Path, subdir: &str) -> Result<PathBuf> {
+    let mut root = dest.to_path_buf();
+    if !subdir.is_empty() {
+        root.push(paths::relative(subdir)?);
+    } else {
+        let mut entries = std::fs::read_dir(dest)?;
+        if let Some(entry) = entries.next().transpose()?
+            && entry.file_type()?.is_dir()
+            && !entry.file_name().eq_ignore_ascii_case("SKILL.md")
+            && entries.next().transpose()?.is_none()
+        {
+            root = entry.path();
+        }
+    }
+    store::entrypoint(&root)?;
+    Ok(root)
 }

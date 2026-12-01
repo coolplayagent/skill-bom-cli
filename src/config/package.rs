@@ -69,7 +69,7 @@ fn frontmatter_version(skill: &SkillFrontmatter) -> Result<Option<Version>> {
         .metadata
         .as_ref()
         .and_then(|metadata| metadata.values.get("version"))
-        .map(|value| version(value, FRONTMATTER_VERSION))
+        .map(|value| version(value.as_str().unwrap_or_default(), FRONTMATTER_VERSION))
         .transpose()
 }
 

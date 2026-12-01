@@ -28,6 +28,11 @@ version = "=1.2.3"
 经过安全解压与内容校验。锁文件记录归档 SHA-256 和本地内容树摘要；之后
 `install --frozen` 可从完整缓存离线安装。
 
+AgentCenter ZIP 可以在根目录提供 `SKILL.md`，也可以只包含一个顶层目录，
+例如 `wiki-cli/SKILL.md`。两种布局都部署为一个以技能名称命名的目录。
+用 `install-deps` 安装时，该目录与声明依赖的技能同级。压缩包有多级外层目录
+或包含多个顶层条目时，可显式配置 `subdir` 选择技能目录。
+
 ```sh
 skill-bom auth login
 skill-bom auth status --format json

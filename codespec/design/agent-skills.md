@@ -10,8 +10,10 @@ renamed. Original content bytes, resources and content hashes are preserved.
 name invariants and portable directory collision keys. `config::skill` parses
 UTF-8 and line-delimited YAML with serde-saphyr's deserialize-only feature.
 An intermediate typed JSON value prevents implicit number/bool-to-string
-coercion. Optional fields, when present, cannot be null. Unknown client fields
-are data and do not grant execution privileges.
+coercion. Known optional frontmatter fields, when present, cannot be null.
+Additional client fields at the top level and under `metadata` preserve their
+value types as opaque data. Package version and dependency declarations have
+their own validation rules.
 
 Limits: SKILL.md 1 MiB, frontmatter 64 KiB, nesting/flow/replay depth 32,
 10,000 parser/replayed/retained events, 5,000 nodes, 64 anchors/aliases and

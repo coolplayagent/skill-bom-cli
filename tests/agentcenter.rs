@@ -90,6 +90,55 @@ fn locks_installs_offline_and_recovers_historical_archive() {
 }
 
 #[test]
+fn zip_root_selection_is_bounded_and_explicit_subdir_wins() {
+    let entry = b"---\nname: review\ndescription: Review code\n---\n";
+    let http = skill_bom::net::Http::new(false).unwrap();
+    let candidate = Candidate {
+        version: Some("1.0.0".into()),
+        revision: None,
+        selector: "1.0.0".into(),
+    };
+    for (files, subdir, expected) in [
+        (
+            vec![("SKILL.md", entry.as_slice()), ("review/SKILL.md", entry)],
+            "",
+            Some(""),
+        ),
+        (vec![("review/SKILL.md", entry)], "", Some("review")),
+        (vec![("outer/review/SKILL.md", entry)], "", None),
+        (
+            vec![("review/SKILL.md", entry), ("other/SKILL.md", entry)],
+            "",
+            None,
+        ),
+        (vec![("SKILL.md/SKILL.md", entry)], "", None),
+        (
+            vec![("SKILL.md", entry), ("outer/review/SKILL.md", entry)],
+            "outer/review",
+            Some("outer/review"),
+        ),
+    ] {
+        let server = server(
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicUsize::new(0)),
+            common::zip(&files),
+        );
+        let manifest = manifest(&server.url, "=1.0.0");
+        let mut request = manifest.dependencies["review"].clone();
+        request.subdir = (!subdir.is_empty()).then(|| subdir.to_owned());
+        let source = manifest.source(&request).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let fetched =
+            skill_bom::agentcenter::fetch(&http, &manifest, &source, &candidate, None, temp.path());
+        if let Some(expected) = expected {
+            assert_eq!(fetched.unwrap().0, temp.path().join(expected));
+        } else {
+            assert_eq!(fetched.unwrap_err().code, "SKILL_ENTRYPOINT");
+        }
+    }
+}
+
+#[test]
 fn config_identity_and_protocol_errors_fail_closed() {
     let base = "http://127.0.0.1:9999";
     assert!(Manifest::parse(&format!("schema_version=1\n[project]\nname='test'\n[registries.a]\nkind='agentcenter'\nurl='{base}'\n")).is_ok());

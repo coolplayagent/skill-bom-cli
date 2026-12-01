@@ -71,7 +71,7 @@ pub struct SkillFrontmatter {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SkillMetadata {
     #[serde(flatten)]
-    pub values: BTreeMap<String, String>,
+    pub values: BTreeMap<String, serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dependencies: Option<SkillDependencyMetadata>,
 }
