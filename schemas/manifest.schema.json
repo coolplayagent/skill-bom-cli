@@ -134,6 +134,28 @@
       ],
       "type": "object"
     },
+    "SkillSource": {
+      "additionalProperties": false,
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "registry": {
+          "type": "string"
+        },
+        "subdir": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "package",
+        "registry"
+      ],
+      "type": "object"
+    },
     "Supplement": {
       "additionalProperties": false,
       "properties": {
@@ -201,6 +223,12 @@
       "format": "uint32",
       "minimum": 0.0,
       "type": "integer"
+    },
+    "skill_sources": {
+      "additionalProperties": {
+        "$ref": "#/definitions/SkillSource"
+      },
+      "type": "object"
     }
   },
   "required": [

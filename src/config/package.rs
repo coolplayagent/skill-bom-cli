@@ -27,7 +27,7 @@ pub fn parse(bytes: &[u8], skill: &SkillFrontmatter) -> Result<Package> {
     let yaml = skill
         .metadata
         .as_ref()
-        .and_then(|metadata| metadata.get("version"))
+        .and_then(|metadata| metadata.values.get("version"))
         .map(|value| version(value, FRONTMATTER_VERSION))
         .transpose()?;
     if let (Some(toml), Some(yaml)) = (&toml, &yaml)

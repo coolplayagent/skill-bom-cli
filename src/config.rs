@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 
 #[path = "config/package.rs"]
 pub mod package;
+#[path = "config/skill_sources.rs"]
+mod skill_sources;
+pub use skill_sources::SkillSource;
 #[path = "config/skill.rs"]
 pub mod skill;
 
@@ -47,6 +50,8 @@ pub struct Manifest {
     pub install: Install,
     #[serde(default)]
     pub registries: BTreeMap<String, Registry>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skill_sources: BTreeMap<String, SkillSource>,
     #[serde(default)]
     pub dependencies: BTreeMap<String, Dependency>,
     #[serde(default)]
@@ -96,6 +101,7 @@ impl Manifest {
                 return fail("REGISTRY", "Invalid token environment variable name");
             }
         }
+        self.validate_skill_sources()?;
         self.validate_deps(&self.dependencies)?;
         let mut supplements = std::collections::BTreeSet::new();
         for s in &self.package_metadata {

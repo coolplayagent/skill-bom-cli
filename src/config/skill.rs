@@ -91,6 +91,12 @@ pub fn parse(bytes: &[u8]) -> Result<SkillFrontmatter> {
             );
         }
     }
+    if value
+        .pointer("/metadata/dependencies")
+        .is_some_and(serde_json::Value::is_null)
+    {
+        return fail("SKILL_FORMAT", "metadata.dependencies cannot be null");
+    }
     let metadata: SkillFrontmatter = serde_json::from_value(value).map_err(|e| {
         Error::new(
             "SKILL_FORMAT",

@@ -61,12 +61,34 @@ pub struct SkillFrontmatter {
     pub description: String,
     pub license: Option<String>,
     pub compatibility: Option<String>,
-    pub metadata: Option<BTreeMap<String, String>>,
+    pub metadata: Option<SkillMetadata>,
     #[serde(rename = "allowed-tools")]
     pub allowed_tools: Option<String>,
     #[serde(flatten)]
     pub extensions: BTreeMap<String, serde_json::Value>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SkillMetadata {
+    #[serde(flatten)]
+    pub values: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dependencies: Option<SkillDependencies>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SkillDependencies {
+    pub skills: Vec<SkillDependency>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SkillDependency {
+    pub name: String,
+    pub version: String,
+}
+
 impl SkillFrontmatter {
     pub fn validate(mut self) -> Result<Self> {
         self.name = skill_name(&self.name)?;

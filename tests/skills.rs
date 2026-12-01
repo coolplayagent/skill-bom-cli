@@ -15,7 +15,7 @@ fn parse(header: &str) -> Result<SkillFrontmatter> {
 fn yaml_fields_extensions_and_original_resources() {
     let skill = parse("name: code-review\ndescription: >-\n  Review code:\n  when asked. # literal text\nlicense: MIT\ncompatibility: Requires git\nallowed-tools: Read Bash(git:*)\nmetadata:\n  version: '1.2'\ndisable-model-invocation: true\ncustom:\n  items: [one, two]").unwrap();
     assert_eq!(skill.description, "Review code: when asked. # literal text");
-    assert_eq!(skill.metadata.unwrap()["version"], "1.2");
+    assert_eq!(skill.metadata.unwrap().values["version"], "1.2");
     assert_eq!(skill.extensions["custom"]["items"][1], "two");
     assert_eq!(skill.allowed_tools.as_deref(), Some("Read Bash(git:*)"));
     let s = config::skill::parse(b"---\r\nname: 'review' # comment\r\ndescription: |\r\n  First\r\n  Second\r\n---\r\n!`never run`\r\n").unwrap();
@@ -56,6 +56,10 @@ fn malformed_fields_and_ambiguous_yaml_fail() {
         "name: review\ndescription: 'unclosed",
         "name: review\ndescription: a: b",
         "name: review\ndescription: Useful\nmetadata: null",
+        "name: review\ndescription: Useful\nmetadata: {dependencies: null}",
+        "name: review\ndescription: Useful\nmetadata: {dependencies: {}}",
+        "name: review\ndescription: Useful\nmetadata: {dependencies: {skills: [], scripts: []}}",
+        "name: review\ndescription: Useful\nmetadata: {dependencies: {skills: [{name: helper, version: 1}]}}",
     ] {
         assert!(parse(header).is_err(), "{header}");
     }
@@ -232,6 +236,59 @@ fn package_version_falls_back_to_skill_frontmatter() {
             ),
         }
     }
+}
+
+#[test]
+fn frontmatter_dependency_mapping_and_dual_declarations() {
+    let m = config::Manifest::parse(
+        "schema_version=1\n[project]\nname='example'\n[registries.hub]\nkind='clawhub'\nurl='https://example.org'\n[skill_sources.helper]\nregistry='hub'\npackage='@team/helper'\n",
+    )
+    .unwrap();
+    let header = "name: review\ndescription: Review code\nmetadata:\n  version: '1.2.3'\n  dependencies:\n    skills:";
+    let yaml = parse(&format!(
+        "{header}\n      - {{name: helper, version: '^1'}}"
+    ))
+    .unwrap();
+    let package = config::package::parse(
+        b"schema_version=1\n[package]\nname='review'\n[dependencies.helper]\nregistry='hub'\npackage='@team/helper'\nversion='^1'\n",
+        &yaml,
+    )
+    .unwrap();
+    let deps = m
+        .skill_dependencies(&yaml, Some(&package.declaration))
+        .unwrap()
+        .unwrap();
+    assert_eq!(deps["helper"].package.as_deref(), Some("@team/helper"));
+    let empty = parse(&format!("{header} []")).unwrap();
+    assert!(
+        m.skill_dependencies(&empty, None)
+            .unwrap()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        m.skill_dependencies(&empty, Some(&package.declaration))
+            .unwrap_err()
+            .code,
+        "DEPENDENCY_DECLARATION_CONFLICT"
+    );
+    for (entries, code) in [
+        ("- {name: missing, version: '^1'}", "SKILL_SOURCE"),
+        ("- {name: HELPER, version: '^1'}", "SKILL_FORMAT"),
+        ("- {name: helper, version: bad}", "VERSION"),
+        (
+            "- {name: helper, version: '^1'}\n      - {name: helper, version: '^2'}",
+            "SKILL_DEPENDENCY",
+        ),
+    ] {
+        let skill = parse(&format!("{header}\n      {entries}")).unwrap();
+        assert_eq!(m.skill_dependencies(&skill, None).unwrap_err().code, code);
+    }
+    assert!(
+        m.skill_dependencies(&parse("name: review\ndescription: Review").unwrap(), None)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]

@@ -130,6 +130,98 @@ fn complete_cli_archive_workflow_and_spdx_schema() {
     assert_eq!(run(root, &["install", "--locked"]).status.code(), Some(1));
 }
 #[test]
+fn frontmatter_only_archives_resolve_direct_and_transitive_registry_dependencies() {
+    let fixtures = [
+        ("parser", "skills: [{name: tokenizer, version: '^1'}]"),
+        ("summarizer", "skills: []"),
+        ("tokenizer", "skills: []"),
+    ]
+    .map(|(name, deps)| {
+        let skill = format!(
+            "---\nname: {name}\ndescription: Fixture\nmetadata:\n  dependencies:\n    {deps}\n---\n"
+        );
+        let archive = zip(&[("SKILL.md", skill.as_bytes())]);
+        let dir = tempfile::tempdir().unwrap();
+        skill_bom::store::extract(&archive, dir.path()).unwrap();
+        let files = skill_bom::store::inventory(dir.path()).unwrap();
+        (name, archive, files)
+    });
+    let root_archive = zip(&[("SKILL.md", b"---\nname: example\ndescription: Test\nmetadata:\n  dependencies:\n    skills: [{name: parser, version: '>=1.0.0'}, {name: summarizer, version: '^1'}]\n---\n")]);
+    let hash = digest(&root_archive);
+    let server = Server::new(move |path, _| {
+        if path == "/skill.zip" {
+            return Reply::bytes("application/zip", root_archive.clone());
+        }
+        let (name, archive, files) = fixtures
+            .iter()
+            .find(|(name, _, _)| {
+                path.starts_with(&format!("/api/v1/skills/{name}"))
+                    || path.contains(&format!("slug={name}&"))
+            })
+            .unwrap_or_else(|| panic!("Unexpected request {path}"));
+        if path.starts_with("/api/v1/download") {
+            return Reply::bytes("application/zip", archive.clone());
+        }
+        if path.contains("/versions/") {
+            return Reply::json(
+                serde_json::json!({"skill":{"slug":name},"version":{"version":"1.0.0","files":files}}),
+            );
+        }
+        if path.contains("/versions?") {
+            return Reply::json(
+                serde_json::json!({"items":[{"version":"1.0.0"}],"nextCursor":null}),
+            );
+        }
+        Reply::json(
+            serde_json::json!({"skill":{"slug":name},"owner":{"handle":"owner"},"latestVersion":{"version":"1.0.0"}}),
+        )
+    });
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let config = write_manifest(root, &format!("{}/skill.zip", server.url), &hash);
+    let mut text = std::fs::read_to_string(&config).unwrap();
+    text.push_str(&format!(
+        "\n[registries.hub]\nkind='clawhub'\nurl={:?}\n",
+        server.url
+    ));
+    for name in ["parser", "summarizer", "tokenizer"] {
+        text.push_str(&format!(
+            "\n[skill_sources.{name}]\nregistry='hub'\npackage='@owner/{name}'\n"
+        ));
+    }
+    std::fs::write(config, text).unwrap();
+    json(
+        run(root, &["install", "--strict-metadata", "--format", "json"]),
+        0,
+    );
+    let lock = skill_bom::config::read_lock(&root.join("skills.lock")).unwrap();
+    assert_eq!(lock.packages.len(), 4);
+    for package in lock.packages.values() {
+        assert_eq!(package.candidate.version.as_deref(), Some("1.0.0"));
+        assert!(
+            root.join(".agents/skills")
+                .join(&package.directory)
+                .join("SKILL.md")
+                .is_file()
+        );
+    }
+    drop(server);
+    json(
+        run(
+            root,
+            &[
+                "install",
+                "--frozen",
+                "--strict-metadata",
+                "--format",
+                "json",
+            ],
+        ),
+        0,
+    );
+}
+
+#[test]
 fn init_update_scope_flags_errors_and_schema_exports() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();

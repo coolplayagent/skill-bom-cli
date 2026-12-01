@@ -26,12 +26,50 @@ tag_pattern = "release-v{version}"
 
 包自身的版本推荐写在 `SKILL.md` 的 YAML frontmatter 中，例如 `metadata: {version: "1.2.0"}`。有此字段时可省略 `[package].version`。至少要有一处声明，且值必须是完整 SemVer。两处都填时必须一致；选定的发布版本仍须与包内版本一致。按 Git revision 锁定时使用提交标识。依赖条目的版本约束仍需各自声明。需要兼容旧版 CLI 时，可在 `skill.toml` 保留一致的 `[package].version`。
 
-旧 Skill 仍可安装。若确知其完整依赖，在根声明中用 `[[package_metadata]]` 精确匹配来源和版本，并设 `complete = true`。补充声明进入锁文件和 BOM；它不能覆盖上游已有的 `skill.toml`。示例见[设计规范](https://github.com/coolplayagent/skill-bom-cli/blob/main/codespec/design/skill-bom-cli.md)。
+旧 Skill 仍可安装。若确知其完整依赖，在根声明中用 `[[package_metadata]]` 精确匹配来源和版本，并设 `complete = true`。补充声明进入锁文件和 BOM。已有上游依赖声明的包不能使用补充声明。示例见[设计规范](https://github.com/coolplayagent/skill-bom-cli/blob/main/codespec/design/skill-bom-cli.md)。
 
 Registry 的 `token_env` 只指定环境变量名；凭据值不进入声明、锁或 BOM。ClawHub 使用 Bearer，AgentCenter 使用 `X-Auth-Token`。Git SSH 使用本机 Git 凭据。归档必须使用 HTTPS（本机回环测试除外）。
 
 AgentCenter 的 `token_env` 可省略；`https://agent.huawei.com` 会使用
 `skill-bom auth login` 保存的登录态。非空显式环境变量优先，自定义 Registry
 必须使用显式 token。验证配置不读取凭据库。
+
+## 在 SKILL.md 中声明依赖
+
+在 YAML frontmatter 中设置 `metadata.dependencies.skills`。使用此列表时可以省略 `skill.toml`。
+
+```yaml
+---
+name: document-workflow
+description: Parse and summarize documents.
+metadata:
+  dependencies:
+    skills:
+      - name: document-parser
+        version: ">=1.2.0"
+      - name: text-summarizer
+        version: ">=2.0.1"
+---
+```
+
+在用户的 `skills.toml` 中为每个名称配置唯一的 Registry 包，直接依赖和传递依赖共用这些映射。Registry 别名在 `[registries]` 中声明。AgentCenter 使用稳定的 Skill ID，可指定 `subdir`。ClawHub 使用 `@owner/slug`。
+
+```toml
+[registries.hub]
+kind = "clawhub"
+url = "https://clawhub.ai"
+
+[skill_sources.document-parser]
+registry = "hub"
+package = "@example/document-parser"
+
+[skill_sources.text-summarizer]
+registry = "hub"
+package = "@example/text-summarizer"
+```
+
+`skills: []` 明确声明没有依赖。若既无 `skill.toml` 又无 YAML 列表，普通模式标记为未知，`--strict-metadata` 要求完整的补充声明。`skill.toml` 只包含包信息时可以配合 YAML 列表使用。若同时提供非空 `[dependencies]` 和 YAML 列表，两处的依赖名称、来源身份及解析后的 SemVer 约束必须一致。
+
+部分 Agent Skills 客户端只接受字符串类型的 `metadata` 值。面向这些客户端的包可在 `skill.toml` 中声明依赖。在 skill-bom 中，`metadata.version` 等字符串字段可以与结构化依赖列表共存。
 
 [上一篇：使用指南目录](README.md) · [下一篇：版本解析](02-resolution.md)
