@@ -26,10 +26,10 @@ skill-bom install-deps "./local skills/codehub-mr-review" --manifest skills.toml
 skill-bom install-deps "./local skills/codehub-mr-review" --manifest skills.toml
 ```
 
-命令从本地 Skill 的 `skill.toml` 或 `SKILL.md` 读取依赖，将直接和传递依赖平铺到该 Skill 的父目录。目录名应与 `SKILL.md` 的 `name` 一致。预览输出声明路径、目标和新增、复用或冲突结果，允许填充缓存。依赖声明为空时可以预览或直接运行。
+命令从本地 Skill 的 `skill.toml` 或 `SKILL.md` 读取依赖，将直接和传递依赖平铺到该 Skill 的父目录。目录名应与 `SKILL.md` 的 `name` 一致。预览输出声明路径、目标和新增、替换、复用或冲突结果，允许填充缓存。
 
 `--manifest PATH` 读取用户批准的 Registry、`[skill_sources]` 和补充元数据。`--global` 改为读取用户配置目录的 `skills.toml`。两种入口都只使用来源配置，项目根依赖和部署设置不参与此次安装。归档和 Git 依赖可以通过包声明直接指定来源。子命令使用当前路径确定目标，不接受 `--target` 或 `--agent`。
 
-同级目录的 `.skill-bom/state.json` 记录每个已处理 Skill 的声明摘要和依赖锁定结果。重复执行沿用锁。声明变化时使用 `--update` 重新解析，兼容的已锁定依赖优先复用，新依赖可加入。已有依赖版本或内容不兼容、托管依赖已漂移、同名未托管内容或目标已有项目安装记录时会报冲突。已安装的共享依赖会保留，即使后来从声明移除。离线运行可复用已验证的锁定内容，新声明涉及的候选与内容须已锁定和缓存。使用 `--strict-metadata` 可要求每个依赖都具备完整声明。
+同级目录的 `.skill-bom/state.json` 记录每次成功安装的声明摘要和依赖锁定结果，包括空声明。重复执行沿用锁。声明变化时使用 `--update` 重新解析，优先复用兼容的已锁定依赖。更新可以替换其他本地 Skill 和本次解析范围之外的包都不再使用的依赖。解析会尝试满足其他本地 Skill 的已锁定版本和已托管目录约束，找不到兼容的版本时会报冲突。托管目录已漂移、同名未托管内容或目标已有项目安装记录也会阻止安装。依赖从声明移除后仍会保留在同级目录。离线运行可复用已验证的锁定内容，新声明涉及的候选与内容须已锁定和缓存。使用 `--strict-metadata` 可要求每个依赖都具备完整声明。
 
 [上一篇：版本解析](02-resolution.md) · [下一篇：AgentCenter](04-agentcenter.md)

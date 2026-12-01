@@ -3,8 +3,9 @@ use super::{report_warnings, strict};
 use crate::domain::*;
 use crate::installer::{self, local};
 use crate::interfaces::{Cli, Output};
-use crate::{config, env, paths, resolver::Resolver, sources::Provider, store};
-use std::collections::BTreeSet;
+use crate::resolver::{self, Resolver};
+use crate::{config, env, paths, sources::Provider, store};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub(super) fn install(cli: &Cli, directory: &Path, dry_run: bool, update: bool) -> Result<Output> {
@@ -75,6 +76,49 @@ pub(super) fn install(cli: &Cli, directory: &Path, dry_run: bool, update: bool) 
         declaration,
         package.as_ref().map(|p| &p.version),
     ))?;
+    let render = |lock: Option<&Lock>, plan: installer::Plan| {
+        let actions: BTreeMap<_, _> = plan
+            .changes
+            .iter()
+            .filter(|c| c.action != "remove")
+            .map(|c| (c.package.as_str(), c.action.as_str()))
+            .collect();
+        let packages: Vec<_> = lock
+            .into_iter()
+            .flat_map(|lock| &lock.packages)
+            .map(|(id, p)| {
+                serde_json::json!({
+                    "package": id,
+                    "directory": p.directory,
+                    "version": p.candidate.version,
+                    "revision": p.candidate.revision,
+                    "action": if !plan.conflicts.is_empty() {
+                        "blocked"
+                    } else {
+                        actions.get(id.as_str()).copied().unwrap_or("reuse")
+                    },
+                })
+            })
+            .collect();
+        let mut output = Output::json(serde_json::json!({
+            "skill": skill.name,
+            "skill_directory": directory,
+            "target": target,
+            "dry_run": dry_run,
+            "declaration": {
+                "skill_md": directory.join("SKILL.md"),
+                "skill_toml": declaration.map(|_| &package_path),
+                "source_config": config_path,
+                "dependencies": manifest.dependencies,
+                "digest": declaration_digest,
+            },
+            "packages": packages,
+            "changes": plan.changes,
+            "conflicts": plan.conflicts,
+        }))?;
+        output.exit_code = u8::from(!plan.conflicts.is_empty());
+        Ok(output)
+    };
     let mut previous = installer::read(target, local::OWNER)?;
     let mut guard = None;
     if !dry_run && (previous.is_some() || local::pending(target)) {
@@ -92,6 +136,7 @@ pub(super) fn install(cli: &Cli, directory: &Path, dry_run: bool, update: bool) 
         .map(|state| local::root_lock(state, &skill.name))
         .transpose()?
         .flatten();
+    let installation = local::Installation::new(&skill.name, previous.as_ref(), update)?;
     let lock = if let Some(pinned) = pinned
         && !update
     {
@@ -105,21 +150,46 @@ pub(super) fn install(cli: &Cli, directory: &Path, dry_run: bool, update: bool) 
         }
         pinned
     } else {
-        let mut lock = Resolver::new(
+        let mut rejected = None;
+        let result = Resolver::new(
             &manifest,
             &mut provider,
             previous.as_ref().map(|s| &s.lock),
             BTreeSet::new(),
         )
-        .resolve()?;
-        lock.manifest_digest = declaration_digest;
+        .resolve_checked(
+            |id| installation.fixed(id),
+            |lock| {
+                let conflicts = installation.conflicts(lock);
+                if conflicts.is_empty() {
+                    return Ok(());
+                }
+                // Keep the first complete graph for conflict previews.
+                rejected.get_or_insert_with(|| lock.clone());
+                Err(Error::new("INSTALL_CONFLICT", conflicts.join("\n"), 1))
+            },
+        );
+        let mut lock = match result {
+            Err(error) if error.code == "INSTALL_CONFLICT" && rejected.is_none() => {
+                return render(
+                    None,
+                    installer::Plan {
+                        conflicts: vec![error.message.into()],
+                        changes: vec![],
+                    },
+                );
+            }
+            Err(error) if resolver::backtrack(&error) => rejected.ok_or(error)?,
+            result => result?,
+        };
+        lock.manifest_digest.clone_from(&declaration_digest);
         lock
     };
     if cli.strict_metadata {
         strict(&lock)?;
     }
     report_warnings(&lock, cli.offline);
-    let prepared = local::prepare(target, &skill.name, &lock, previous.as_ref())?;
+    let prepared = installation.prepare(target, &lock)?;
     let additions: BTreeSet<_> = prepared
         .plan
         .changes
@@ -151,42 +221,5 @@ pub(super) fn install(cli: &Cli, directory: &Path, dry_run: bool, update: bool) 
     } else {
         prepared.plan
     };
-    let additions: BTreeSet<_> = plan.changes.iter().map(|c| c.package.as_str()).collect();
-    let packages: Vec<_> = lock
-        .packages
-        .iter()
-        .map(|(id, p)| {
-            serde_json::json!({
-                "package": id,
-                "directory": p.directory,
-                "version": p.candidate.version,
-                "revision": p.candidate.revision,
-            "action": if !plan.conflicts.is_empty() {
-                    "blocked"
-                } else if additions.contains(id.as_str()) {
-                    "add"
-                } else {
-                    "reuse"
-                },
-            })
-        })
-        .collect();
-    let mut output = Output::json(serde_json::json!({
-        "skill": skill.name,
-        "skill_directory": directory,
-        "target": target,
-        "dry_run": dry_run,
-        "declaration": {
-            "skill_md": directory.join("SKILL.md"),
-            "skill_toml": declaration.map(|_| &package_path),
-            "source_config": config_path,
-            "dependencies": manifest.dependencies,
-            "digest": lock.manifest_digest,
-        },
-        "packages": packages,
-        "changes": plan.changes,
-        "conflicts": plan.conflicts,
-    }))?;
-    output.exit_code = u8::from(!plan.conflicts.is_empty());
-    Ok(output)
+    render(Some(&lock), plan)
 }

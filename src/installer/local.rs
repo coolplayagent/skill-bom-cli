@@ -48,7 +48,7 @@ pub(super) fn validate_record(state: &Installed) -> Result<()> {
             || !is_hex(&root.declaration_digest, 64)
             || root.dependencies.len() > MAX_PACKAGES
             || root.dependencies.iter().any(|(alias, edge)| {
-                !safe_name(alias)
+                !deployment_name(alias)
                     || edge.request.is_empty()
                     || !state.lock.packages.contains_key(&edge.package)
             })
@@ -67,22 +67,10 @@ pub fn root_lock(state: &Installed, name: &str) -> Result<Option<Lock>> {
     let Some(root) = state.local_roots.get(name) else {
         return Ok(None);
     };
-    let mut packages = BTreeMap::new();
-    let mut pending: Vec<_> = root.dependencies.values().collect();
-    while let Some(edge) = pending.pop() {
-        if packages.contains_key(&edge.package) {
-            continue;
-        }
-        let p = state.lock.packages.get(&edge.package).ok_or_else(|| {
-            Error::new(
-                "INSTALL_RECORD",
-                "Missing local dependency in installation record",
-                1,
-            )
-        })?;
-        pending.extend(p.dependencies.values());
-        packages.insert(edge.package.clone(), p.clone());
-    }
+    let packages = reachable(state, [root])?
+        .into_iter()
+        .map(|id| (id.to_owned(), state.lock.packages[id].clone()))
+        .collect();
     Ok(Some(Lock {
         schema_version: SCHEMA,
         resolver_version: RESOLVER.into(),
@@ -90,6 +78,30 @@ pub fn root_lock(state: &Installed, name: &str) -> Result<Option<Lock>> {
         roots: root.dependencies.clone(),
         packages,
     }))
+}
+
+fn reachable<'a>(
+    state: &'a Installed,
+    roots: impl IntoIterator<Item = &'a LocalRoot>,
+) -> Result<BTreeSet<&'a str>> {
+    let mut packages = BTreeSet::new();
+    let mut pending: Vec<_> = roots
+        .into_iter()
+        .flat_map(|root| root.dependencies.values())
+        .collect();
+    while let Some(edge) = pending.pop() {
+        if packages.insert(edge.package.as_str()) {
+            let p = state.lock.packages.get(&edge.package).ok_or_else(|| {
+                Error::new(
+                    "INSTALL_RECORD",
+                    "Missing local dependency in installation record",
+                    1,
+                )
+            })?;
+            pending.extend(p.dependencies.values());
+        }
+    }
+    Ok(packages)
 }
 
 pub struct Prepared {
@@ -112,76 +124,194 @@ impl Prepared {
     }
 }
 
-pub fn prepare(
-    target: &Path,
-    name: &str,
-    lock: &Lock,
-    previous: Option<&Installed>,
-) -> Result<Prepared> {
-    let mut roots = previous
-        .map(|state| state.local_roots.clone())
-        .unwrap_or_default();
-    roots.insert(
-        name.into(),
-        LocalRoot {
-            declaration_digest: lock.manifest_digest.clone(),
-            dependencies: lock.roots.clone(),
-        },
-    );
-    if roots.len() > MAX_PACKAGES {
-        return fail("RESOURCE_LIMIT", "Too many local Skills share this target");
+pub struct Installation<'a> {
+    name: &'a str,
+    previous: Option<&'a Installed>,
+    replaceable: BTreeSet<&'a str>,
+    directories: BTreeMap<String, &'a str>,
+}
+
+impl<'a> Installation<'a> {
+    pub fn new(name: &'a str, previous: Option<&'a Installed>, update: bool) -> Result<Self> {
+        let mut installation = Self {
+            name,
+            previous,
+            replaceable: BTreeSet::new(),
+            directories: BTreeMap::new(),
+        };
+        if let Some(state) = previous {
+            installation.directories = state
+                .lock
+                .packages
+                .iter()
+                .map(|(id, package)| (directory_key(&package.directory), id.as_str()))
+                .collect();
+            if update && state.local_roots.contains_key(name) {
+                let other_roots = state
+                    .local_roots
+                    .iter()
+                    .filter_map(|(other_name, root)| (other_name != name).then_some(root));
+                let shared = reachable(state, other_roots)?;
+                installation.replaceable = state
+                    .lock
+                    .packages
+                    .keys()
+                    .map(String::as_str)
+                    .filter(|id| !shared.contains(id))
+                    .collect();
+            }
+        }
+        Ok(installation)
     }
-    let mut packages = previous
-        .map(|state| state.lock.packages.clone())
-        .unwrap_or_default();
-    let mut conflicts = vec![];
-    let mut names: BTreeSet<_> = packages
-        .values()
-        .map(|package| directory_key(&package.directory))
-        .collect();
-    if names.contains(&directory_key(name)) {
-        conflicts.push(format!(
-            "Local root Skill {name} is already a managed dependency"
-        ));
-    }
-    for (id, package) in &lock.packages {
-        let key = directory_key(&package.directory);
-        if roots.contains_key(&key) {
+
+    pub fn conflicts(&self, lock: &Lock) -> Vec<String> {
+        let mut conflicts = vec![];
+        if self.directories.contains_key(self.name) {
             conflicts.push(format!(
-                "Dependency directory {} belongs to a local root Skill",
-                package.directory
+                "Local root Skill {} is already a managed dependency",
+                self.name
             ));
-        } else if let Some(before) = packages.get(id) {
-            if before.candidate != package.candidate
-                || before.tree_sha256 != package.tree_sha256
-                || !store::same_files(&before.files, &package.files)
-                || before.dependencies != package.dependencies
-                || before.metadata.dependency_metadata != package.metadata.dependency_metadata
-                || before.metadata.metadata_digest != package.metadata.metadata_digest
+        }
+        for (id, package) in &lock.packages {
+            let key = directory_key(&package.directory);
+            if key == self.name
+                || self
+                    .previous
+                    .is_some_and(|state| state.local_roots.contains_key(&key))
+            {
+                conflicts.push(format!(
+                    "Dependency directory {} belongs to a local root Skill",
+                    package.directory
+                ));
+            } else if let Some(existing) = self.directories.get(&key)
+                && *existing != id
+                && !self.replaceable.contains(existing)
+            {
+                conflicts.push(format!(
+                    "Dependency directory {} already belongs to another package",
+                    package.directory
+                ));
+            } else if let Some(before) = self.previous.and_then(|s| s.lock.packages.get(id))
+                && !self.replaceable.contains(id.as_str())
+                && !same_pin(before, package)
             {
                 conflicts.push(format!(
                     "Installed dependency {} cannot satisfy this lock ({id})",
                     before.directory
                 ));
             }
-        } else if names.insert(key) {
-            packages.insert(id.clone(), package.clone());
-        } else {
-            conflicts.push(format!(
-                "Dependency directory {} already belongs to another package",
-                package.directory
-            ));
+        }
+        if let Some(state) = self.previous
+            && !self.replaceable.is_empty()
+        {
+            self.check_retained_packages(lock, &state.lock, &mut conflicts);
+        }
+        conflicts
+    }
+
+    pub fn fixed(&self, id: &str) -> bool {
+        !self.replaceable.contains(id)
+            && self
+                .previous
+                .is_some_and(|state| state.lock.packages.contains_key(id))
+    }
+
+    fn check_retained_packages(&self, lock: &Lock, previous: &Lock, conflicts: &mut Vec<String>) {
+        let names: BTreeSet<_> = lock
+            .packages
+            .values()
+            .map(|package| directory_key(&package.directory))
+            .collect();
+        let replaced: BTreeSet<_> = self
+            .replaceable
+            .iter()
+            .copied()
+            .filter(|id| {
+                let old = &previous.packages[*id];
+                match lock.packages.get(*id) {
+                    Some(new) => !same_pin(old, new),
+                    None => names.contains(&directory_key(&old.directory)),
+                }
+            })
+            .collect();
+        // Packages left outside the new graph still use their previously resolved dependencies.
+        for (id, package) in &previous.packages {
+            if !lock.packages.contains_key(id) && !replaced.contains(id.as_str()) {
+                for edge in package.dependencies.values() {
+                    if replaced.contains(edge.package.as_str()) {
+                        conflicts.push(format!(
+                            "Retained dependency {} still requires {}",
+                            package.directory, previous.packages[&edge.package].directory
+                        ));
+                    }
+                }
+            }
         }
     }
-    if !conflicts.is_empty() {
-        return Ok(Prepared {
-            plan: Plan {
-                conflicts,
-                changes: vec![],
+
+    pub fn prepare(&self, target: &Path, lock: &Lock) -> Result<Prepared> {
+        let conflicts = self.conflicts(lock);
+        if !conflicts.is_empty() {
+            return Ok(Prepared {
+                plan: Plan {
+                    conflicts,
+                    changes: vec![],
+                },
+                record: None,
+            });
+        }
+        let mut roots = self
+            .previous
+            .map(|state| state.local_roots.clone())
+            .unwrap_or_default();
+        roots.insert(
+            self.name.into(),
+            LocalRoot {
+                declaration_digest: lock.manifest_digest.clone(),
+                dependencies: lock.roots.clone(),
             },
-            record: None,
+        );
+        if roots.len() > MAX_PACKAGES {
+            return fail("RESOURCE_LIMIT", "Too many local Skills share this target");
+        }
+        let names: BTreeSet<_> = lock
+            .packages
+            .values()
+            .map(|package| directory_key(&package.directory))
+            .collect();
+        let mut packages = self
+            .previous
+            .map(|state| state.lock.packages.clone())
+            .unwrap_or_default();
+        packages.retain(|id, package| {
+            !self.replaceable.contains(id.as_str())
+                || !names.contains(&directory_key(&package.directory))
         });
+        for (id, package) in &lock.packages {
+            if self.replaceable.contains(id.as_str()) || !packages.contains_key(id) {
+                packages.insert(id.clone(), package.clone());
+            }
+        }
+        prepare(target, self.previous, roots, packages)
     }
+}
+
+fn same_pin(before: &LockedPackage, after: &LockedPackage) -> bool {
+    before.candidate == after.candidate
+        && before.directory == after.directory
+        && before.tree_sha256 == after.tree_sha256
+        && store::same_files(&before.files, &after.files)
+        && before.dependencies == after.dependencies
+        && before.metadata.dependency_metadata == after.metadata.dependency_metadata
+        && before.metadata.metadata_digest == after.metadata.metadata_digest
+}
+
+fn prepare(
+    target: &Path,
+    previous: Option<&Installed>,
+    roots: BTreeMap<String, LocalRoot>,
+    packages: BTreeMap<String, LockedPackage>,
+) -> Result<Prepared> {
     let aggregate = Lock {
         schema_version: SCHEMA,
         resolver_version: RESOLVER.into(),
@@ -204,7 +334,6 @@ pub fn prepare(
     let digest = json_digest(&aggregate)?;
     let record = if !plan.conflicts.is_empty()
         || previous.is_some_and(|state| state.lock_digest == digest)
-        || (previous.is_none() && aggregate.packages.is_empty())
     {
         None
     } else {

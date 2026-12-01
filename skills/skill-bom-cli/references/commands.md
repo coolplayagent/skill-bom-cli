@@ -52,10 +52,13 @@ and frontmatter name mappings. The local declaration supplies all root
 dependencies. The parent directory is the target. Preview prints the target,
 declaration, packages and conflicts. Preview can fill the content cache.
 
-Repeat installation reuses per-Skill pins in the sibling directory's
-`.skill-bom/state.json`. Pass `--update` after declaration edits to resolve
-new dependencies while keeping existing compatible siblings. Incompatible
-versions, unmanaged name collisions and directories owned by a project require
+The sibling directory's `.skill-bom/state.json` records successful installs,
+including empty declarations. Repeat installation reuses those pins. Pass
+`--update` after declaration edits to resolve new dependencies or replace
+a pin that other local Skills and packages outside the new dependency graph
+no longer use. Resolution tries versions compatible with shared pins and
+managed sibling directories. Unsatisfiable shared
+pins, unmanaged name collisions and directories owned by a project require
 conflict resolution. `--offline` can verify and reuse existing pinned content.
 
 ## Upgrade and audit
