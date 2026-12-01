@@ -1,6 +1,6 @@
 ---
 name: skill-bom-cli
-description: Manage declared Skill dependencies with the skill-bom CLI. Use for skills.toml, skills.lock, project or global Skill installation, provenance, drift checks, and JSON or SPDX BOM export.
+description: Manage declared Skill dependencies with the skill-bom CLI. Use for skills.toml, skills.lock, project or global Skill installation, installing dependencies beside an existing local Skill, provenance, drift checks, and JSON or SPDX BOM export.
 metadata:
   version: "0.0.7"
 ---
@@ -13,8 +13,8 @@ Windows) for the current machine. If the bundle has no matching executable,
 use an existing `skill-bom` on `PATH` or the repository's locked Cargo build.
 Do not download or install a different executable without the user's request.
 
-Work in the user's selected project. Read its `skills.toml` and any existing
-`skills.lock` before changing dependencies. Source identity is explicit: use an
+For project dependency changes, read `skills.toml` and any existing `skills.lock`
+in the user's selected project. Use explicit source identities such as an
 owner-qualified ClawHub package, an AgentCenter Registry with an explicit
 skillId, a Git repository and optional subdirectory, or an HTTPS
 archive with an exact version and SHA-256. Do not infer a source from
@@ -46,6 +46,12 @@ mode outside the trusted internal network.
   to inspect the deployment plan first; sync requires online candidate queries.
 - Use `install --dry-run` to review additions, replacements, removals and
   conflicts before a requested deployment.
+- Use `install-deps <skill-directory>` when the user asks to install the
+  dependencies of a Skill already on disk, such as one downloaded or checked
+  out manually. It reads dependency declarations from `skill.toml` or
+  `metadata.dependencies.skills` in `SKILL.md` and installs dependencies in the
+  parent directory. Use `--dry-run` to preview changes. See
+  [dependencies of a local Skill](references/commands.md#dependencies-of-a-local-skill).
 - Select `--agent universal|codex|claude-code|cursor|relayagent` or persist
   `[install].agent`. The default is `.agents/skills/`; RelayAgent uses project
   `.skills/` and global `~/.relay/skills/`. Agent and target selectors conflict
