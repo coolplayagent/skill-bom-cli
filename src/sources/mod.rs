@@ -6,7 +6,7 @@ use crate::domain::*;
 pub use crate::git;
 use crate::{auth, config::Manifest, net::Http, paths, store};
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub trait SourceProvider {
     fn candidates(&mut self, source: &Source, request: &Dependency) -> Result<Vec<Candidate>>;
@@ -42,27 +42,68 @@ impl<'a> Provider<'a> {
             catalogs: BTreeMap::new(),
         })
     }
-    pub fn ensure(&mut self, p: &LockedPackage) -> Result<std::path::PathBuf> {
-        let root = match self.store.get(p) {
-            Ok(path) => Ok(path),
+    pub fn ensure(&mut self, p: &LockedPackage) -> Result<PathBuf> {
+        match self.store.get(p) {
+            Ok(root) => {
+                store::validate_skill(&root, p)?;
+                Ok(root)
+            }
             Err(e) if self.http.offline => Err(e),
             Err(_) => {
-                let restored =
-                    self.materialize(&p.source, &p.candidate, &p.acquisition, Some(p))?;
-                if restored.tree_sha256 != p.tree_sha256
-                    || !store::same_files(&restored.files, &p.files)
-                    || restored.evidence.archive_sha256 != p.evidence.archive_sha256
-                {
+                let temp = tempfile::tempdir()?;
+                let (root, actual, evidence) = self.fetch(
+                    &p.source,
+                    &p.candidate,
+                    &p.acquisition,
+                    p.evidence.archive_sha256.as_deref(),
+                    temp.path(),
+                )?;
+                if actual != p.candidate || evidence.archive_sha256 != p.evidence.archive_sha256 {
                     return fail(
                         "CONTENT_CHANGED",
                         "Remote content differs from the locked content",
                     );
                 }
-                self.store.get(p)
+                self.store.restore(&root, p)
             }
-        }?;
-        store::validate_skill(&root, p)?;
-        Ok(root)
+        }
+    }
+
+    fn fetch(
+        &self,
+        source: &Source,
+        candidate: &Candidate,
+        request: &Dependency,
+        expected_archive: Option<&str>,
+        dest: &Path,
+    ) -> Result<(PathBuf, Candidate, Evidence)> {
+        match source {
+            Source::Archive { url } => {
+                let (root, evidence) = archive::fetch(&self.http, url, request, dest)?;
+                Ok((root, candidate.clone(), evidence))
+            }
+            Source::Git { repository, subdir } => {
+                git::fetch(repository, subdir, candidate, dest)?;
+                Ok((dest.to_path_buf(), candidate.clone(), Evidence::default()))
+            }
+            Source::Clawhub { .. } => clawhub::fetch_with_auth(
+                &self.http,
+                self.credentials.as_ref(),
+                self.manifest,
+                source,
+                candidate,
+                dest,
+            ),
+            Source::Agentcenter { .. } => agentcenter::fetch_with_auth(
+                &self.http,
+                self.credentials.as_ref(),
+                self.manifest,
+                source,
+                candidate,
+                expected_archive,
+                dest,
+            ),
+        }
     }
 }
 impl SourceProvider for Provider<'_> {
@@ -142,39 +183,11 @@ impl SourceProvider for Provider<'_> {
             );
         }
         let temp = tempfile::tempdir()?;
-        let (root, actual, evidence) = match source {
-            Source::Archive { url } => {
-                let (root, evidence) = archive::fetch(&self.http, url, request, temp.path())?;
-                (root, candidate.clone(), evidence)
-            }
-            Source::Git { repository, subdir } => {
-                git::fetch(repository, subdir, candidate, temp.path())?;
-                (
-                    temp.path().to_path_buf(),
-                    candidate.clone(),
-                    Evidence::default(),
-                )
-            }
-            Source::Clawhub { .. } => clawhub::fetch_with_auth(
-                &self.http,
-                self.credentials.as_ref(),
-                self.manifest,
-                source,
-                candidate,
-                temp.path(),
-            )?,
-            Source::Agentcenter { .. } => agentcenter::fetch_with_auth(
-                &self.http,
-                self.credentials.as_ref(),
-                self.manifest,
-                source,
-                candidate,
-                previous
-                    .filter(|p| p.candidate == *candidate)
-                    .and_then(|p| p.evidence.archive_sha256.as_deref()),
-                temp.path(),
-            )?,
-        };
+        let expected_archive = previous
+            .filter(|p| p.candidate == *candidate)
+            .and_then(|p| p.evidence.archive_sha256.as_deref());
+        let (root, actual, evidence) =
+            self.fetch(source, candidate, request, expected_archive, temp.path())?;
         let meta = metadata(self.manifest, source, &actual, &root, self.strict)?;
         let (hash, files) = self.store.publish(&root)?;
         let p = LockedPackage {
@@ -230,33 +243,21 @@ pub fn metadata(
             );
         }
         let bytes = paths::read(&path, 1024 * 1024)?;
-        let text = std::str::from_utf8(&bytes)
-            .map_err(|_| Error::new("METADATA", "skill.toml is not UTF-8", 2))?;
-        let m: PackageManifest =
-            toml::from_str(text).map_err(|e| Error::new("METADATA", e.to_string(), 2))?;
-        if m.schema_version != SCHEMA {
-            return fail("METADATA", "Invalid package schema or name");
-        }
-        skill.matches_directory(&skill_name(&m.package.name)?)?;
-        semver::Version::parse(&m.package.version)
-            .map_err(|_| Error::new("METADATA", "Package version is not SemVer", 1))?;
-        if candidate
-            .version
-            .as_ref()
-            .is_some_and(|v| *v != m.package.version)
-        {
-            return fail(
-                "VERSION_MISMATCH",
-                "skill.toml version differs from selected release",
-            );
-        }
+        let package = crate::config::package::parse(&bytes, &skill)?;
+        package.check_release(candidate.version.as_deref())?;
+        let m = package.declaration;
+        let metadata_digest = if m.package.version.is_some() {
+            digest(&bytes)
+        } else {
+            json_digest(&(digest(&bytes), package.version.to_string()))?
+        };
         manifest.validate_deps(&m.dependencies)?;
         Metadata {
             name: skill.name.clone(),
             license: m.package.license.or_else(|| skill.license.clone()),
             description: Some(skill.description.clone()),
             dependency_metadata: MetadataKind::Upstream,
-            metadata_digest: Some(digest(&bytes)),
+            metadata_digest: Some(metadata_digest),
             dependencies: m.dependencies,
             diagnostics: vec![],
         }

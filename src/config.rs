@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+#[path = "config/package.rs"]
+pub mod package;
 #[path = "config/skill.rs"]
 pub mod skill;
 

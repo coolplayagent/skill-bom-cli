@@ -190,6 +190,51 @@ fn standard_identity_cannot_be_overridden_by_toml_or_supplements() {
 }
 
 #[test]
+fn package_version_falls_back_to_skill_frontmatter() {
+    let root = tempfile::tempdir().unwrap();
+    let m = manifest();
+    let source = m.source(&dep("review", "=1.2.3")).unwrap();
+    let candidate = Candidate {
+        version: Some("1.2.3".into()),
+        revision: None,
+        selector: "1.2.3".into(),
+    };
+    for (yaml, toml, expected_error) in [
+        (Some("1.2.3"), None, None),
+        (None, Some("1.2.3"), None),
+        (Some("1.2.3"), Some("1.2.3"), None),
+        (Some("1.2.3"), Some("2.0.0"), Some("VERSION_MISMATCH")),
+        (Some("2.0.0"), None, Some("VERSION_MISMATCH")),
+        (Some("1.2"), Some("1.2.3"), Some("METADATA")),
+        (Some("1.2.3"), Some("1.2"), Some("METADATA")),
+        (None, None, Some("METADATA")),
+    ] {
+        let yaml = yaml.map_or_else(String::new, |v| format!("metadata: {{version: '{v}'}}\n"));
+        let toml = toml.map_or_else(String::new, |v| format!("version='{v}'\n"));
+        std::fs::write(
+            root.path().join("SKILL.md"),
+            format!("---\nname: review\ndescription: Review code\n{yaml}---\n"),
+        )
+        .unwrap();
+        std::fs::write(root.path().join("skill.toml"), format!("schema_version=1\n[package]\nname='review'\n{toml}\n[dependencies.helper]\ngit='https://example.com/helper.git'\nversion='^1'\n")).unwrap();
+        match expected_error {
+            Some(code) => assert_eq!(
+                sources::metadata(&m, &source, &candidate, root.path(), true)
+                    .unwrap_err()
+                    .code,
+                code
+            ),
+            None => assert!(
+                sources::metadata(&m, &source, &candidate, root.path(), true)
+                    .unwrap()
+                    .dependencies
+                    .contains_key("helper")
+            ),
+        }
+    }
+}
+
+#[test]
 fn old_cache_and_installed_records_are_auditable_but_not_redeployable() {
     let tmp = tempfile::tempdir().unwrap();
     let cache = Store::new(tmp.path().join("cache"));

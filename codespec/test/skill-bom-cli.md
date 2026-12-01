@@ -8,12 +8,12 @@ it does not predeclare passing results. Actual runs are recorded separately in
 | Requirement | Rust test target and scenarios |
 | --- | --- |
 | R01 | config: unknown fields/locations, invalid combinations, credentials, identity, paths; cli: flags, validation and Schema exports |
-| R02 | config: legacy metadata, strict mode, supplements, version mismatch, entrypoint ambiguity; cli: supplement/strict flow |
+| R02 | config: legacy metadata, strict mode, supplements, version mismatch, entrypoint ambiguity; skills: TOML and nested frontmatter version validation, fallback, missing or malformed version, release mismatch; cli: supplement/strict flow and Git revision-only version fallback with a transitive dependency and full commit pin |
 | R03 | resolver: highest/prerelease/backtracking, diamonds, lock preference, targeted update, conflict chains, cycles, bounded graph stress |
 | R04 | sources: isolated Git tags/subdir/revisions/moving tags; source failure/security tests |
 | R05 | sources: ZIP/tar/gzip, traversal, links, duplicates, case conflicts, size budget, corruption |
 | R06 | sources: Rust loopback server and injectable HTTP contract fixtures, ownerHandle, pagination, ZIP file evidence, handoff commit/hash, historical rejection, unknown protocol, rate limits/text errors |
-| R07 | sources/cli: retained lock, fixed bytes, cold/hot cache, corruption repair and mismatch rejection |
+| R07 | sources/cli: retained lock, fixed bytes, cold/hot cache, corruption repair and mismatch rejection; sources: restore an older lock whose TOML and nested frontmatter versions disagree |
 | R08 | transactions: faults before/after backup/replace/record, crash simulation and next-writer recovery, contention, unmanaged paths and tampered records |
 | R09 | config/cli/transactions: global/project target independence, override and owner conflicts, directory name collision |
 | R10 | sources/cli: frozen hot cache, absent/corrupt cache, network request counters |

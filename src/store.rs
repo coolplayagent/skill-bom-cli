@@ -194,7 +194,25 @@ impl Store {
         entrypoint(source)?;
         let files = inventory(source)?;
         let hash = tree_digest(&files)?;
-        let target = self.path(&hash)?;
+        self.publish_inventory(source, &hash, &files)?;
+        Ok((hash, files))
+    }
+    /// Verify downloaded content against a lock before publishing it to the cache.
+    pub fn restore(&self, source: &Path, package: &LockedPackage) -> Result<PathBuf> {
+        let files = inventory(source)?;
+        let hash = tree_digest(&files)?;
+        if hash != package.tree_sha256 || !same_files(&files, &package.files) {
+            return fail(
+                "CONTENT_CHANGED",
+                "Remote content differs from the locked content",
+            );
+        }
+        validate_skill(source, package)?;
+        self.publish_inventory(source, &hash, &files)?;
+        self.get(package)
+    }
+    fn publish_inventory(&self, source: &Path, hash: &str, files: &[FileRecord]) -> Result<()> {
+        let target = self.path(hash)?;
         paths::no_symlink(&self.root)?;
         std::fs::create_dir_all(&self.root)?;
         let guard = std::fs::OpenOptions::new()
@@ -206,17 +224,17 @@ impl Store {
         if target.exists() {
             if let Ok(existing) = inventory(&target)
                 && tree_digest(&existing)? == hash
-                && same_content(&existing, &files)
+                && same_content(&existing, files)
             {
-                return Ok((hash, files));
+                return Ok(());
             }
             std::fs::remove_dir_all(&target)?;
         }
         let stage = tempfile::tempdir_in(&self.root)?;
-        copy_tree(source, stage.path(), &files)?;
+        copy_tree(source, stage.path(), files)?;
         std::fs::rename(stage.path(), &target)?;
         paths::sync_dir(&self.root)?;
-        Ok((hash, files))
+        Ok(())
     }
 }
 pub fn same_content(actual: &[FileRecord], expected: &[FileRecord]) -> bool {

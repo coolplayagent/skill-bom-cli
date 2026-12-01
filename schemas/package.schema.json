@@ -87,12 +87,14 @@
           "type": "string"
         },
         "version": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
-        "name",
-        "version"
+        "name"
       ],
       "type": "object"
     }
