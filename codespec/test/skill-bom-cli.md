@@ -8,7 +8,7 @@ it does not predeclare passing results. Actual runs are recorded separately in
 | Requirement | Rust test target and scenarios |
 | --- | --- |
 | R01 | config: unknown fields/locations, invalid combinations, credentials, identity, paths; cli: flags, validation and Schema exports |
-| R02 | config: legacy metadata, strict mode, supplements, version mismatch, entrypoint ambiguity; cli: supplement/strict flow |
+| R02 | config: legacy metadata, strict mode, supplements, version mismatch, entrypoint ambiguity; skills: both version fields, fallback, missing or malformed version, release mismatch and Git revision; cli: supplement/strict flow |
 | R03 | resolver: highest/prerelease/backtracking, diamonds, lock preference, targeted update, conflict chains, cycles, bounded graph stress |
 | R04 | sources: isolated Git tags/subdir/revisions/moving tags; source failure/security tests |
 | R05 | sources: ZIP/tar/gzip, traversal, links, duplicates, case conflicts, size budget, corruption |

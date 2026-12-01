@@ -345,7 +345,7 @@ fn book_is_navigable_and_skill_matches_release() {
     .unwrap();
     let cargo: toml::Value = toml::from_str(include_str!("../Cargo.toml")).unwrap();
     let version = cargo["package"]["version"].as_str().unwrap();
-    assert_eq!(package.package.version, version);
+    assert_eq!(package.package.version.as_deref(), Some(version));
     assert_eq!(package.package.name, "skill-bom-cli");
     assert!(skill.contains(&format!("  version: \"{version}\"")));
     check_skill_links(&root.join("skills/skill-bom-cli"));

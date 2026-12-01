@@ -230,33 +230,21 @@ pub fn metadata(
             );
         }
         let bytes = paths::read(&path, 1024 * 1024)?;
-        let text = std::str::from_utf8(&bytes)
-            .map_err(|_| Error::new("METADATA", "skill.toml is not UTF-8", 2))?;
-        let m: PackageManifest =
-            toml::from_str(text).map_err(|e| Error::new("METADATA", e.to_string(), 2))?;
-        if m.schema_version != SCHEMA {
-            return fail("METADATA", "Invalid package schema or name");
-        }
-        skill.matches_directory(&skill_name(&m.package.name)?)?;
-        semver::Version::parse(&m.package.version)
-            .map_err(|_| Error::new("METADATA", "Package version is not SemVer", 1))?;
-        if candidate
-            .version
-            .as_ref()
-            .is_some_and(|v| *v != m.package.version)
-        {
-            return fail(
-                "VERSION_MISMATCH",
-                "skill.toml version differs from selected release",
-            );
-        }
+        let package = crate::config::package::parse(&bytes, &skill)?;
+        package.check_release(candidate.version.as_deref())?;
+        let m = package.declaration;
+        let metadata_digest = if m.package.version.is_some() {
+            digest(&bytes)
+        } else {
+            json_digest(&(digest(&bytes), package.version.to_string()))?
+        };
         manifest.validate_deps(&m.dependencies)?;
         Metadata {
             name: skill.name.clone(),
             license: m.package.license.or_else(|| skill.license.clone()),
             description: Some(skill.description.clone()),
             dependency_metadata: MetadataKind::Upstream,
-            metadata_digest: Some(digest(&bytes)),
+            metadata_digest: Some(metadata_digest),
             dependencies: m.dependencies,
             diagnostics: vec![],
         }
