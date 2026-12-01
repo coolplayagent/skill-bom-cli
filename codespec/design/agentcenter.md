@@ -15,9 +15,11 @@ the authoritative W3 `X-Auth-Token`; otherwise the trusted origin uses skill-bom
 own [W3 login](w3-auth.md). Secrets are never serialized in declarations or locks. Each dependency uses the
 Registry alias, a stable `skillId` in `package`, and a SemVer `version` request.
 `tag` and `rev` are unsupported. An optional explicit `subdir` selects the ZIP
-package root; without it, the archive root must contain exactly one recognized
-Skill entrypoint. No recursive guess is made. The `PackageId` is the Registry
-URL, skillId and subdirectory, independently of display name or alias.
+package root. By default the archive root is used. If the archive contains only
+one top-level directory, that directory can provide the exact `SKILL.md`
+entrypoint. Root selection examines at most one level when `subdir` is absent.
+Deployment uses the validated Skill name. The `PackageId` is the Registry URL,
+skillId and configured subdirectory, independently of display name or alias.
 
 ```toml
 [registries.market]
@@ -29,7 +31,7 @@ token_env = "AGENTCENTER_W3_TOKEN"
 registry = "market"
 package = "review-skill-id"
 version = "=1.2.3"
-# subdir = "package/root"  # only when the ZIP has an explicit wrapper
+# subdir = "package/root"  # select a Skill root within a more complex archive
 ```
 
 The Registry detail endpoint returns only `latestVersion` in the reported
@@ -74,7 +76,7 @@ Unlike RelayAgent's reported list/search flow, this CLI requires an explicit
 skillId and uses direct detail lookup. It does not need the name-deduplicating
 `POST .../skills/v2/query` endpoint, whose list does not provide a complete
 version catalog. This avoids merging distinct skillIds and keeps package
-identity stable. Heuristic `SKILL.md` root discovery is deliberately not adopted.
+identity stable.
 
 The adapter is a separate `//src/sources:agentcenter` `rust_library` alongside
 other sources. `net` owns GET/POST transport and auth-header confinement;

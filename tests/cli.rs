@@ -51,6 +51,62 @@ fn command(root: &Path, args: &[&str]) -> Command {
         .env_remove("no_proxy");
     command
 }
+
+#[test]
+fn installs_wrapped_agentcenter_dependency_beside_local_skill() {
+    let skill = b"---\nname: wiki-cli\ndescription: Test wiki\nmetadata:\n  requires: {tools: [wiki], retry: 2, interactive: false}\n---\nOpaque body.\n";
+    let bytes = zip(&[
+        ("wiki-cli/SKILL.md", skill),
+        ("wiki-cli/references/wiki.md", b"Fixture reference"),
+    ]);
+    let server = Server::new(move |path, request| {
+        assert!(
+            request
+                .to_ascii_lowercase()
+                .contains("x-auth-token: fixture-w3-token")
+        );
+        if path.ends_with("skillId=wiki-cli") {
+            return Reply::json(serde_json::json!({
+                "code": 20000, "data": {"skillId": "wiki-cli", "latestVersion": "1.0.4"}
+            }));
+        }
+        assert_eq!(path, "/mcpService/external/skills/v1/download");
+        assert!(request.contains(r#""version":"1.0.4""#));
+        Reply::bytes("application/zip", bytes.clone())
+    });
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let target = local_skill(&root.join(".skills"), "wiki-dependent");
+    std::fs::write(
+        target.join("SKILL.md"),
+        b"---\nname: wiki-dependent\ndescription: Uses Wiki\nmetadata:\n  dependencies:\n    skills: [{name: wiki-cli, version: '=1.0.4'}]\n---\n",
+    ).unwrap();
+    std::fs::write(
+        root.join("registry.toml"),
+        format!("schema_version=1\n[project]\nname='test'\n[registries.fixture]\nkind='agentcenter'\nurl={:?}\ntoken_env='SKILL_BOM_FIXTURE_W3_TOKEN'\n[skill_sources.wiki-cli]\nregistry='fixture'\npackage='wiki-cli'\n", server.url),
+    ).unwrap();
+    let output = command(
+        root,
+        &[
+            "install-deps",
+            ".skills/wiki-dependent",
+            "--manifest",
+            "registry.toml",
+            "--format",
+            "json",
+        ],
+    )
+    .env("SKILL_BOM_FIXTURE_W3_TOKEN", "fixture-w3-token")
+    .output()
+    .unwrap();
+    assert_eq!(json(output, 0)["changes"].as_array().unwrap().len(), 1);
+    let installed = root.join(".skills/wiki-cli");
+    assert_eq!(std::fs::read(installed.join("SKILL.md")).unwrap(), skill);
+    assert!(installed.join("references/wiki.md").is_file());
+    assert!(!installed.join("wiki-cli").exists());
+    assert!(root.join(".skills/.skill-bom/state.json").is_file());
+}
+
 fn json(output: Output, code: i32) -> serde_json::Value {
     assert_eq!(
         output.status.code(),

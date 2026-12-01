@@ -72,6 +72,31 @@ fn archive_provider_reproducibility_offline_and_cache_repair() {
 }
 
 #[test]
+fn archive_provider_rejects_non_string_metadata_version_without_declarations() {
+    let skill = b"---\nname: example\ndescription: Test skill\nmetadata: {version: 1.2}\n---\n";
+    let archive = zip(&[("SKILL.md", skill)]);
+    let hash = digest(&archive);
+    let server = Server::new(move |_, _| Reply::bytes("application/zip", archive.clone()));
+    let temp = tempfile::tempdir().unwrap();
+    let manifest = manifest();
+    let dependency = Dependency {
+        url: Some(format!("{}/skill.zip", server.url)),
+        version: Some("=1.2.0".into()),
+        sha256: Some(hash),
+        ..Dependency::default()
+    };
+    let source = manifest.source(&dependency).unwrap();
+    let mut provider =
+        sources::Provider::new(&manifest, temp.path().join("cache"), false, false).unwrap();
+    let candidate = provider.candidates(&source, &dependency).unwrap().remove(0);
+    let error = provider
+        .materialize(&source, &candidate, &dependency, None)
+        .unwrap_err();
+    assert_eq!(error.code, "SKILL_FORMAT");
+    assert!(error.message.contains("metadata.version"));
+}
+
+#[test]
 fn legacy_lock_with_mismatched_metadata_version_restores_cold_cache() {
     let skill = b"---\nname: example\ndescription: Test skill\nmetadata: {version: '0.9.0'}\n---\n";
     let declaration = metadata("example", "1.2.3", "");

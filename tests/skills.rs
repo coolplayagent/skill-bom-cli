@@ -13,9 +13,18 @@ fn parse(header: &str) -> Result<SkillFrontmatter> {
 
 #[test]
 fn yaml_fields_extensions_and_original_resources() {
-    let skill = parse("name: code-review\ndescription: >-\n  Review code:\n  when asked. # literal text\nlicense: MIT\ncompatibility: Requires git\nallowed-tools: Read Bash(git:*)\nmetadata:\n  version: '1.2'\ndisable-model-invocation: true\ncustom:\n  items: [one, two]").unwrap();
+    let skill = parse("name: code-review\ndescription: >-\n  Review code:\n  when asked. # literal text\nlicense: MIT\ncompatibility: Requires git\nallowed-tools: Read Bash(git:*)\nmetadata:\n  version: '1.2'\n  requires: {tools: [git], enabled: true, retries: 2, other: null}\ndisable-model-invocation: true\ncustom:\n  items: [one, two]").unwrap();
     assert_eq!(skill.description, "Review code: when asked. # literal text");
-    assert_eq!(skill.metadata.unwrap().values["version"], "1.2");
+    let metadata = skill.metadata.as_ref().unwrap();
+    assert_eq!(metadata.values["version"], "1.2");
+    assert_eq!(
+        metadata.values["requires"],
+        serde_json::json!({"tools": ["git"], "enabled": true, "retries": 2, "other": null})
+    );
+    assert_eq!(
+        serde_json::to_value(&skill).unwrap()["metadata"]["requires"],
+        metadata.values["requires"]
+    );
     assert_eq!(skill.extensions["custom"]["items"][1], "two");
     assert_eq!(skill.allowed_tools.as_deref(), Some("Read Bash(git:*)"));
     let s = config::skill::parse(b"---\r\nname: 'review' # comment\r\ndescription: |\r\n  First\r\n  Second\r\n---\r\n!`never run`\r\n").unwrap();
@@ -45,8 +54,6 @@ fn malformed_fields_and_ambiguous_yaml_fail() {
         "name: review\ndescription: ' '",
         "name: review\ndescription: [one]",
         "name: review\ndescription: Useful\nname: duplicate",
-        "name: review\ndescription: Useful\nmetadata: {version: 1}",
-        "name: review\ndescription: Useful\nmetadata: {client: {nested: value}}",
         "name: review\ndescription: Useful\nlicense: null",
         "name: review\ndescription: Useful\nallowed-tools: [Read]",
         "name: review\ndescription: Useful\ncompatibility: ''",
@@ -56,6 +63,11 @@ fn malformed_fields_and_ambiguous_yaml_fail() {
         "name: review\ndescription: 'unclosed",
         "name: review\ndescription: a: b",
         "name: review\ndescription: Useful\nmetadata: null",
+        "name: review\ndescription: Useful\nmetadata: {version: 1.2}",
+        "name: review\ndescription: Useful\nmetadata: {version: null}",
+        "name: review\ndescription: Useful\nmetadata: {version: true}",
+        "name: review\ndescription: Useful\nmetadata: {version: [1, 2]}",
+        "name: review\ndescription: Useful\nmetadata: {version: {major: 1}}",
         "name: review\ndescription: Useful\nmetadata: {dependencies: null}",
         "name: review\ndescription: Useful\nmetadata: {dependencies: {}}",
         "name: review\ndescription: Useful\nmetadata: {dependencies: [[[helper, '^1']]]}",
@@ -259,6 +271,7 @@ fn frontmatter_only_package_checks_its_optional_version() {
             Some("VERSION_MISMATCH"),
         ),
         (Some("1.2.3"), "  version: '1.2'\n", Some("METADATA")),
+        (Some("1.2.3"), "  version: 1.2\n", Some("SKILL_FORMAT")),
         (None, "  version: '1.2.3'\n", None),
         (None, "  version: 'invalid'\n", Some("METADATA")),
     ] {
