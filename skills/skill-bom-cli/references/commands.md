@@ -14,7 +14,8 @@ Use `--help` on the executable or a subcommand for accepted arguments.
 | `install-deps <skill-directory> [--dry-run] [--locked\|--update]` | Install the dependencies of a local Skill as siblings |
 | `tree` / `why <package>` | Explain the dependency graph and introduction paths |
 | `list` / `verify` | Inspect installation records and detect content drift |
-| `bom --from lock\|installed` | Export audit data from the selected evidence scope |
+| `bom --from lock\|installed` | Export a project or global BOM |
+| `bom --skill <skill-directory>` | Export a local Skill's locked BOM |
 | `schema manifest\|package\|lock\|bom\|installed\|error` | Export a versioned JSON Schema |
 | `auth login/status/logout` | Manage local [origin accounts](authentication.md) |
 
@@ -83,7 +84,11 @@ after successful deployment provides a reconciliation command.
 ```sh
 skill-bom bom --from lock --format json
 skill-bom bom --from installed --format spdx-json
+skill-bom bom --skill ./code-review --format spdx-json
 ```
+
+With `--skill`, the lock view uses the name from `SKILL.md` and reads the Skill's
+`skill.lock`. Both `json` and `spdx-json` work offline before installation.
 
 Lock BOM proves resolution only. Installed BOM checks deployed content. Use
 `--timestamp RFC3339` or `SOURCE_DATE_EPOCH` for reproducible BOM timestamps.

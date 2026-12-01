@@ -1,4 +1,4 @@
-use super::{json, local_skill, run};
+use super::{json, local_skill, run, validate_spdx};
 use crate::common::{
     archive,
     http::{Reply, Server},
@@ -72,8 +72,15 @@ fn standalone_lock_pins_transitive_content_without_deploying() {
     let reader = tempfile::tempdir().unwrap();
     let review = local_skill(reader.path(), "review");
     let lock_path = review.join("skill.lock");
-    std::fs::write(review.join("skill.toml"), metadata("review", "1.0.0", "")).unwrap();
     std::fs::write(&lock_path, &original).unwrap();
+    let requests = server.requests.load(Ordering::SeqCst);
+    assert_standalone_bom(reader.path(), &original);
+    assert_eq!(server.requests.load(Ordering::SeqCst), requests);
+    assert_eq!(std::fs::read(&lock_path).unwrap(), original);
+    assert!(!reader.path().join(".skill-bom").exists());
+    assert!(!reader.path().join("parser").exists());
+
+    std::fs::write(review.join("skill.toml"), metadata("review", "1.0.0", "")).unwrap();
     assert_eq!(
         json(run(reader.path(), &install_args), 1)["error"]["code"],
         "MANIFEST_CHANGED"
@@ -130,6 +137,77 @@ fn standalone_lock_pins_transitive_content_without_deploying() {
     assert_eq!(std::fs::read(state).unwrap(), installed);
     assert_eq!(std::fs::read(lock_path).unwrap(), original);
     assert_eq!(server.requests.load(Ordering::SeqCst), requests + 2);
+}
+
+fn assert_standalone_bom(root: &Path, lock: &[u8]) {
+    let lock: serde_json::Value = serde_json::from_slice(lock).unwrap();
+    let native = json(
+        run(root, &["bom", "--skill", "review", "--format", "json"]),
+        0,
+    );
+    assert_eq!(native["view"], "lock");
+    assert_eq!(native["project"], "review");
+    assert_eq!(native["roots"], lock["roots"]);
+    assert_eq!(native["packages"], lock["packages"]);
+    assert_eq!(native["generated_at"], "2023-11-14T22:13:20Z");
+    assert_eq!(native["remote_status_refreshed"], false);
+    assert!(native["verification"].is_null());
+
+    let spdx = json(
+        run(
+            root,
+            &[
+                "bom",
+                "--skill",
+                "review",
+                "--from",
+                "lock",
+                "--format",
+                "spdx-json",
+                "--timestamp",
+                "2026-01-01T00:00:00Z",
+            ],
+        ),
+        0,
+    );
+    validate_spdx(&spdx);
+    assert_eq!(spdx["spdxVersion"], "SPDX-2.3");
+    assert_eq!(spdx["creationInfo"]["created"], "2026-01-01T00:00:00Z");
+    let packages = spdx["packages"].as_array().unwrap();
+    assert_eq!(packages.len(), 3);
+    let package_id = |name: &str| &packages.iter().find(|p| p["name"] == name).unwrap()["SPDXID"];
+    assert_eq!(package_id("review"), "SPDXRef-Root");
+    let relationships = spdx["relationships"].as_array().unwrap();
+    for (parent, child) in [("review", "parser"), ("parser", "tokenizer")] {
+        assert!(relationships.iter().any(|edge| {
+            edge["relationshipType"] == "DEPENDS_ON"
+                && &edge["spdxElementId"] == package_id(parent)
+                && &edge["relatedSpdxElement"] == package_id(child)
+        }));
+    }
+}
+
+#[test]
+fn standalone_bom_rejects_invalid_scope_and_missing_or_invalid_locks() {
+    let temp = tempfile::tempdir().unwrap();
+    let review = local_skill(temp.path(), "review");
+    let invoke = |flags: &[&str]| {
+        let mut args = vec!["bom", "--skill", "review", "--format", "json"];
+        args.extend_from_slice(flags);
+        run(temp.path(), &args)
+    };
+    for flags in [
+        &["--from", "installed"][..],
+        &["--manifest", "project.toml"],
+        &["--global"],
+        &["--target", "."],
+        &["--agent", "codex"],
+    ] {
+        assert_eq!(json(invoke(flags), 2)["error"]["code"], "SCOPE");
+    }
+    assert_eq!(json(invoke(&[]), 1)["error"]["code"], "LOCK_REQUIRED");
+    std::fs::write(review.join("skill.lock"), "{").unwrap();
+    assert_eq!(json(invoke(&[]), 2)["error"]["code"], "JSON");
 }
 
 #[test]

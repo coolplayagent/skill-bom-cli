@@ -1,8 +1,8 @@
-//! Resolve, lock and install the dependencies of an existing local Skill.
-use super::{report_warnings, strict};
+//! Resolve, lock, install and audit the dependencies of an existing local Skill.
+use super::{bom_output, report_warnings, strict};
 use crate::domain::*;
 use crate::installer::{self, local};
-use crate::interfaces::{Cli, Output};
+use crate::interfaces::{BomFrom, Cli, Output};
 use crate::resolver::{self, Resolver};
 use crate::{
     config, env, paths,
@@ -10,7 +10,9 @@ use crate::{
     store,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+const LOCK_HINT: &str = "Run lock --skill <skill-directory> using the same source configuration.";
 
 pub(super) enum Action {
     Lock,
@@ -21,6 +23,38 @@ pub(super) enum Action {
     },
 }
 
+fn skill_directory(directory: &Path) -> Result<(PathBuf, SkillFrontmatter)> {
+    let directory = paths::absolute(directory)?;
+    let skill = store::skill(&directory)?;
+    let basename = directory
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or_else(|| Error::new("PATH", "Skill directory name must be UTF-8", 2))?;
+    skill.matches_directory(basename)?;
+    Ok((directory, skill))
+}
+
+pub(super) fn export_bom(
+    cli: &Cli,
+    directory: &Path,
+    from: BomFrom,
+    timestamp: Option<&str>,
+) -> Result<Output> {
+    if !matches!(from, BomFrom::Lock) {
+        return Err(Error::new("SCOPE", "bom --skill requires --from lock", 2));
+    }
+    if cli.manifest.is_some() || cli.global || cli.target.is_some() || cli.agent.is_some() {
+        return Err(Error::new(
+            "SCOPE",
+            "For bom --skill, omit --manifest, --global, --target and --agent",
+            2,
+        ));
+    }
+    let (directory, skill) = skill_directory(directory)?;
+    let lock = read_skill_lock(&directory.join("skill.lock"))?;
+    bom_output(cli, &skill.name, &lock, timestamp, None)
+}
+
 pub(super) fn run(cli: &Cli, directory: &Path, action: Action) -> Result<Output> {
     if cli.target.is_some() || cli.agent.is_some() {
         return Err(Error::new(
@@ -29,14 +63,7 @@ pub(super) fn run(cli: &Cli, directory: &Path, action: Action) -> Result<Output>
             2,
         ));
     }
-    let directory = paths::absolute(directory)?;
-    let skill = store::skill(&directory)?;
-    let basename = directory
-        .file_name()
-        .and_then(|value| value.to_str())
-        .ok_or_else(|| Error::new("PATH", "Skill directory name must be UTF-8", 2))?;
-    skill.matches_directory(basename)?;
-
+    let (directory, skill) = skill_directory(directory)?;
     let dirs = env::directories()?;
     let config_path = if cli.global {
         Some(dirs.config_dir().join("skills.toml"))
@@ -126,7 +153,15 @@ pub(super) fn run(cli: &Cli, directory: &Path, action: Action) -> Result<Output>
         }));
     };
     let standalone = if locked {
-        let lock = read_skill_lock(&lock_path, &declaration_digest)?;
+        let lock = read_skill_lock(&lock_path)?;
+        if lock.manifest_digest != declaration_digest {
+            return Err(Error::new(
+                "MANIFEST_CHANGED",
+                "Local Skill dependency declaration changed",
+                1,
+            )
+            .hint(LOCK_HINT));
+        }
         check_locked_edges(
             &manifest,
             &lock,
@@ -302,28 +337,18 @@ pub(super) fn run(cli: &Cli, directory: &Path, action: Action) -> Result<Output>
     render(Some(&lock), plan)
 }
 
-fn read_skill_lock(path: &Path, declaration_digest: &str) -> Result<Lock> {
-    let regenerate = "Run lock --skill <skill-directory> using the same source configuration.";
+fn read_skill_lock(path: &Path) -> Result<Lock> {
     match std::fs::symlink_metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(
-                Error::new("LOCK_REQUIRED", "Local Skill requires skill.lock", 1).hint(regenerate),
+                Error::new("LOCK_REQUIRED", "Local Skill requires skill.lock", 1).hint(LOCK_HINT),
             );
         }
         result => {
             result?;
         }
     }
-    let lock = config::read_lock(path)?;
-    if lock.manifest_digest != declaration_digest {
-        return Err(Error::new(
-            "MANIFEST_CHANGED",
-            "Local Skill dependency declaration changed",
-            1,
-        )
-        .hint(regenerate));
-    }
-    Ok(lock)
+    config::read_lock(path)
 }
 
 fn check_locked_edges(

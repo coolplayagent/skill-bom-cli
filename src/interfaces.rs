@@ -91,6 +91,9 @@ pub enum Command {
     Verify,
     /// Export a lock or verified installation view; no network access.
     Bom {
+        /// Export a local Skill's skill.lock. Requires the lock view (the default).
+        #[arg(long, value_name = "SKILL_DIRECTORY")]
+        skill: Option<PathBuf>,
         #[arg(long = "from", value_enum, default_value = "lock")]
         from: BomFrom,
         #[arg(long, value_name = "RFC3339")]

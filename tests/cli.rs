@@ -68,6 +68,14 @@ fn json(output: Output, code: i32) -> serde_json::Value {
     }
 }
 
+fn validate_spdx(spdx: &serde_json::Value) {
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../schemas/spdx-2.3.schema.json")).unwrap();
+    let validator = jsonschema::JSONSchema::compile(&schema).unwrap();
+    assert!(validator.is_valid(spdx), "{spdx}");
+    skill_bom::bom::validate_references(spdx).unwrap();
+}
+
 #[test]
 fn git_revision_lock_keeps_commit_with_frontmatter_version_fallback() {
     let project = tempfile::tempdir().unwrap();
@@ -217,11 +225,7 @@ fn complete_cli_archive_workflow_and_spdx_schema() {
         ),
         0,
     );
-    let schema: serde_json::Value =
-        serde_json::from_str(include_str!("../schemas/spdx-2.3.schema.json")).unwrap();
-    let validator = jsonschema::JSONSchema::compile(&schema).unwrap();
-    assert!(validator.is_valid(&spdx), "{spdx}");
-    skill_bom::bom::validate_references(&spdx).unwrap();
+    validate_spdx(&spdx);
     std::fs::write(root.join(".agents/skills/example/SKILL.md"), "local edit").unwrap();
     json(run(root, &["verify", "--format", "json"]), 1);
     let drift = json(

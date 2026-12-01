@@ -11,7 +11,7 @@
 | `install-deps <skill-directory> [--dry-run] [--locked\|--update]` | 将本地 Skill 的依赖安装在同级目录，`--locked` 使用该 Skill 的 `skill.lock` |
 | `tree` / `why <package>` | 查看图及引入路径 |
 | `list` / `verify` | 查看安装记录及内容漂移 |
-| `bom` | 导出锁定或安装 BOM |
+| `bom [--skill <skill-directory>]` | 导出项目、全局或单个本地 Skill 的 BOM |
 | `schema <kind>` | 导出版本化 JSON Schema |
 | `auth login [--origin URL] [--username NAME] [--password-stdin\|--token-stdin]` | 官方 AgentCenter 登录 W3；其它 origin 保存账号和 Token |
 | `auth status [--origin URL\|--all]` | 查看指定 origin 或全部本地登录记录；无需项目配置 |
@@ -21,7 +21,7 @@
 
 `sync` 默认升级所有根依赖及可升级的传递依赖；`sync alias` 沿用 `update alias` 的定向规则，别名必须是根依赖。`sync --dry-run` 显示新增、替换、删除和冲突，允许填充内容缓存，但不改锁或目标。`--offline sync` 报错，因为升级必须查询候选版本。实际同步先验证全部内容，再使用安装事务部署，部署成功后才写 `skills.lock`。若最后写锁失败，按错误提示重新运行 `sync` 以对齐锁与安装记录。
 
-`bom --from lock` 是默认视图；`bom --from installed` 验证安装。`--timestamp RFC3339` 或 `SOURCE_DATE_EPOCH` 可固定生成时间。运行 `skill-bom --help` 和各子命令的 `--help` 可查看当前二进制接受的完整参数。
+`bom --from lock` 是默认视图，`bom --from installed` 验证项目或全局安装。`bom --skill <skill-directory>` 从指定目录的 `skill.lock` 导出锁定视图。`--timestamp RFC3339` 或 `SOURCE_DATE_EPOCH` 可固定生成时间。运行 `skill-bom --help` 和各子命令的 `--help` 可查看当前二进制接受的完整参数。
 
 本地 Skill 的来源配置、锁定和目录冲突规则见[补齐本地 Skill 的依赖](../02-user-guide/03-installation.md#补齐本地-skill-的依赖)。
 

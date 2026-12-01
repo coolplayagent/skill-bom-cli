@@ -17,8 +17,8 @@ it does not predeclare passing results. Actual runs are recorded separately in
 | R08 | transactions: faults before/after backup/replace/record, crash simulation and next-writer recovery, contention, unmanaged paths and tampered records |
 | R09 | config/cli/transactions: global/project target independence, override and owner conflicts, directory name collision |
 | R10 | sources/cli: frozen hot cache, absent/corrupt cache, network request counters |
-| R11 | cli/quality: deterministic timestamp and graph, installed view with drift, unknown metadata, no absolute paths |
-| R12 | cli/quality: pinned official SPDX 2.3 Schema, relationship references, checksum scope and NOASSERTION |
+| R11 | cli/quality: deterministic timestamp and graph, installed view with drift, unknown metadata, no absolute paths. `standalone_lock_pins_transitive_content_without_deploying` checks the local Skill name, complete lock graph and offline export before installation. `standalone_bom_rejects_invalid_scope_and_missing_or_invalid_locks` checks diagnostics. |
+| R12 | cli/quality: pinned official SPDX 2.3 Schema, relationship references, checksum scope and NOASSERTION. The CLI validates SPDX output and direct and transitive relationships for a standalone lock. |
 | R13 | quality: architecture DAG, I/O boundaries, authored file budget, docs/examples/Schemas, Cargo/Bazel toolchain alignment; independent CI gates |
 | R14 | quality: source Bazel target boundaries, book reachability, mdBook chapter coverage and source links, Skill/Cargo version agreement, deterministic archive contents including all reference bytes, nested resources and valid package-relative links; Bazel builds CLI and Skill package, release workflow checks each native binary; docs-pages builds with pinned mdBook, runs the Rust generated-link checker and deploys main to GitHub Pages |
 | R15 | agentcenter: explicit skillId/config, X-Auth-Token GET/POST, identity/business errors, latest SemVer selection, ZIP/content evidence, offline install, historical lock re-fetch and unavailable fresh historical request; Bazel adapter target and CLI lock/install/verify/BOM |
