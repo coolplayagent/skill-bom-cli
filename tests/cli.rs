@@ -3,7 +3,7 @@ use common::{
     http::{Reply, Server},
     *,
 };
-use skill_bom::domain::digest;
+use skill_bom::{config, domain::digest, process};
 use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::{
@@ -11,13 +11,17 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 fn run(root: &Path, args: &[&str]) -> Output {
+    command(root, args).output().unwrap()
+}
+fn command(root: &Path, args: &[&str]) -> Command {
     let binary = Path::new(env!("CARGO_BIN_EXE_skill-bom"));
     let binary = if binary.is_absolute() {
         binary.to_path_buf()
     } else {
         std::env::current_dir().unwrap().join(binary)
     };
-    Command::new(binary)
+    let mut command = Command::new(binary);
+    command
         .args(args)
         .current_dir(root)
         .env("SKILL_BOM_HOME", root.join("test-home"))
@@ -30,9 +34,8 @@ fn run(root: &Path, args: &[&str]) -> Output {
         .env("HTTP_PROXY", "http://127.0.0.1:1")
         .env("ALL_PROXY", "http://127.0.0.1:1")
         .env_remove("NO_PROXY")
-        .env_remove("no_proxy")
-        .output()
-        .unwrap()
+        .env_remove("no_proxy");
+    command
 }
 fn json(output: Output, code: i32) -> serde_json::Value {
     assert_eq!(
@@ -49,6 +52,79 @@ fn json(output: Output, code: i32) -> serde_json::Value {
     })
     .unwrap()
 }
+
+#[test]
+fn git_revision_lock_keeps_commit_with_frontmatter_version_fallback() {
+    let project = tempfile::tempdir().unwrap();
+    let repository = tempfile::tempdir().unwrap();
+    let repo = repository.path();
+    let helper = archive("helper", "1.0.0");
+    let hash = digest(&helper);
+    let server = Server::new(move |_, _| Reply::bytes("application/zip", helper.clone()));
+    std::fs::write(
+        repo.join("SKILL.md"),
+        "---\nname: review\ndescription: Test skill\nmetadata: {version: '1.2.3'}\n---\n",
+    )
+    .unwrap();
+    std::fs::write(
+        repo.join("skill.toml"),
+        format!(
+            "schema_version=1\n[package]\nname='review'\n[dependencies.helper]\nurl={:?}\nversion='=1.0.0'\nsha256='{hash}'\n",
+            format!("{}/helper.zip", server.url)
+        ),
+    )
+    .unwrap();
+    process::git(Some(repo), &["init", "--quiet"]).unwrap();
+    process::git(Some(repo), &["add", "SKILL.md", "skill.toml"]).unwrap();
+    process::git(
+        Some(repo),
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "-m",
+            "fixture",
+        ],
+    )
+    .unwrap();
+    process::git(Some(repo), &["tag", "--no-sign", "fixture-revision"]).unwrap();
+    let commit =
+        String::from_utf8(process::git(Some(repo), &["rev-parse", "HEAD"]).unwrap()).unwrap();
+    let remote = "https://example.invalid/review";
+    std::fs::write(
+        project.path().join("skills.toml"),
+        format!("schema_version=1\n[project]\nname='test'\n[dependencies.review]\ngit='{remote}'\nrev='fixture-revision'\n"),
+    )
+    .unwrap();
+    let file_url = url::Url::from_file_path(repo).unwrap();
+    let output = command(
+        project.path(),
+        &["lock", "--format", "json", "--strict-metadata"],
+    )
+    .env("GIT_CONFIG_COUNT", "1")
+    .env("GIT_CONFIG_KEY_0", format!("url.{file_url}.insteadOf"))
+    .env("GIT_CONFIG_VALUE_0", remote)
+    .output()
+    .unwrap();
+    assert_eq!(json(output, 0)["packages"], 2);
+    let lock = config::read_lock(&project.path().join("skills.lock")).unwrap();
+    let review = &lock.packages[&lock.roots["review"].package];
+    assert_eq!(review.candidate.revision.as_deref(), Some(commit.trim()));
+    assert_eq!(review.candidate.selector, "fixture-revision");
+    assert!(review.candidate.version.is_none());
+    assert_eq!(
+        lock.packages[&review.dependencies["helper"].package]
+            .metadata
+            .name,
+        "helper"
+    );
+}
+
 #[test]
 fn complete_cli_archive_workflow_and_spdx_schema() {
     let temp = tempfile::tempdir().unwrap();
