@@ -1,0 +1,57 @@
+skills/skill-bom-cli/references/commands.md
+  s_c5b2dcc7bf76e2::t_5ca3a412c9292b 52-60
+tests/cli/local_install.rs
+  s_c5b2dcc7bf76e2::t_513bf54ec36a0e 446,532-538,543-559,565-571
+  s_c5b2dcc7bf76e2::t_70e3fd30fd59f5 539-542,560-564
+  s_c5b2dcc7bf76e2::t_17d4b987cbd2f4 572-573
+codespec/requirements/skill-bom-cli.md
+  s_c5b2dcc7bf76e2::t_5ca3a412c9292b 34
+tests/skills.rs
+  s_c5b2dcc7bf76e2::t_70e3fd30fd59f5 386-389,403-406,410-417,421-422,424-431,433-435
+  s_c5b2dcc7bf76e2::t_c59cae18485428 362-385,390-402,407-409,418-420,423,432,436-439
+  s_c5b2dcc7bf76e2::t_e9d8f72f530dda 361
+tests/auth_origins.rs
+  s_c5b2dcc7bf76e2::t_bcd8800ec8fab3 435-436,444-445,459-465,467-472,474,478,480-482,485-498
+  s_c5b2dcc7bf76e2::t_b6101b55f9cd36 446-449,483-484
+  s_c5b2dcc7bf76e2::t_b0861a536281f9 466,473,475-477,479
+  s_c5b2dcc7bf76e2::t_b62b1bd7e7d21c 499-500
+src/config/skill_sources.rs
+  s_c5b2dcc7bf76e2::t_7c30e3a65a7526 79
+  s_c5b2dcc7bf76e2::t_5aca28cbdd2730 50,52-55,67-69,74,77-78,80-81,83-91,94,102-103,105-107,114,119-123,127-130,132-135,137-145,154-160
+  s_c5b2dcc7bf76e2::t_63b37041f04fb7 82,131,136
+  s_c5b2dcc7bf76e2::t_b6101b55f9cd36 75-76
+  s_c5b2dcc7bf76e2::t_70e3fd30fd59f5 70-73,124-126,146-153
+docs/02-user-guide/03-installation.md
+  s_c5b2dcc7bf76e2::t_5ca3a412c9292b 33
+src/application/local.rs
+  s_c5b2dcc7bf76e2::t_5aca28cbdd2730 69-74,82
+docs/03-reference/02-file-formats.md
+  s_c5b2dcc7bf76e2::t_5ca3a412c9292b 3
+src/config.rs
+  s_c5b2dcc7bf76e2::t_5aca28cbdd2730 59-61,72-74,147,150-151,221-224,232-235,240-241
+  s_c5b2dcc7bf76e2::t_70e3fd30fd59f5 216-219
+src/auth/mod.rs
+  s_c5b2dcc7bf76e2::t_5aca28cbdd2730 5
+src/domain/auth.rs
+  s_c5b2dcc7bf76e2::t_513bf54ec36a0e 6-7
+skills/skill-bom-cli/SKILL.md
+  s_c5b2dcc7bf76e2::t_5ca3a412c9292b 40-43
+codespec/test/skill-bom-cli.md
+  s_c5b2dcc7bf76e2::t_7c30e3a65a7526 26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6+huawei.4",
+  "base_commit_sha": "602a753d13f285bd561dd43aba4d0c2e3566379f",
+  "prompts": {},
+  "sessions": {
+    "s_c5b2dcc7bf76e2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22f27-7da2-74a2-8a76-3c3045df8112",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "l00798124 <liyanqi6@huawei.com>"
+    }
+  }
+}
