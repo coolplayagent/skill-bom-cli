@@ -60,7 +60,7 @@ test_suite(name = "unit_tests", tests = [":foundation_unit_tests", ":app_unit_te
     rust_test(
         name = name + "_test",
         crate_root = "tests/" + name + ".rs",
-        srcs = ["tests/" + name + ".rs"] + glob(["tests/common/*.rs", "tests/" + name + "/*.rs"]),
+        srcs = ["tests/" + name + ".rs"] + glob(["tests/common/*.rs"]) + glob(["tests/" + name + "/*.rs"], allow_empty = True),
         edition = "2024",
         version = "0.0.7",
         deps = [":skill_bom"] + all_crate_deps(normal = True, normal_dev = True),
