@@ -2,7 +2,7 @@
 name: skill-bom-cli
 description: 使用 skill-bom 命令行管理已声明的技能依赖。适用于处理 skills.toml 和 skills.lock、在项目或全局安装技能、在使用本地技能前补齐依赖、追溯来源、检查安装偏差，以及导出 JSON 或 SPDX 格式的物料清单。
 metadata:
-  version: "0.0.7"
+  version: "0.0.8"
 ---
 
 # 技能依赖与物料清单命令行工具

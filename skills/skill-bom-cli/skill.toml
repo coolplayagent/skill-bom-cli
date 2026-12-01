@@ -2,6 +2,6 @@ schema_version = 1
 
 [package]
 name = "skill-bom-cli"
-version = "0.0.7"
+version = "0.0.8"
 description = "使用 skill-bom 命令行管理技能依赖并生成物料清单"
 license = "MIT"
