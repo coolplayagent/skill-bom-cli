@@ -381,6 +381,31 @@ pub struct Lock {
     pub packages: BTreeMap<String, LockedPackage>,
 }
 impl Lock {
+    pub fn check_skill_dependencies(
+        &self,
+        parent: &str,
+        edges: &BTreeMap<String, Edge>,
+        skill: &SkillFrontmatter,
+    ) -> Result<()> {
+        if let Some(frontmatter) = skill.dependencies() {
+            for entry in &frontmatter.skills {
+                let name = skill_name(&entry.name)?;
+                let dependency = edges
+                    .get(&name)
+                    .and_then(|edge| self.packages.get(&edge.package))
+                    .ok_or_else(|| {
+                        Error::new(
+                            "LOCK_INVALID",
+                            format!("Lock is missing SKILL.md dependency {name}"),
+                            1,
+                        )
+                        .package(parent)
+                    })?;
+                dependency.check_skill_name(&name)?;
+            }
+        }
+        Ok(())
+    }
     pub fn validate(&self) -> Result<()> {
         if self.schema_version != SCHEMA || self.resolver_version != RESOLVER {
             return fail("SCHEMA_VERSION", "Unsupported lock or resolver version");

@@ -80,24 +80,7 @@ impl<'a> Provider<'a> {
     pub fn ensure_lock(&mut self, lock: &Lock) -> Result<()> {
         for (id, package) in &lock.packages {
             let (_, skill) = self.ensure_skill(package)?;
-            if let Some(frontmatter) = skill.dependencies() {
-                for entry in &frontmatter.skills {
-                    let name = skill_name(&entry.name)?;
-                    let dependency = package
-                        .dependencies
-                        .get(&name)
-                        .and_then(|edge| lock.packages.get(&edge.package))
-                        .ok_or_else(|| {
-                            Error::new(
-                                "LOCK_INVALID",
-                                format!("Lock is missing SKILL.md dependency {name}"),
-                                1,
-                            )
-                            .package(id)
-                        })?;
-                    dependency.check_skill_name(&name)?;
-                }
-            }
+            lock.check_skill_dependencies(id, &package.dependencies, &skill)?;
         }
         Ok(())
     }
