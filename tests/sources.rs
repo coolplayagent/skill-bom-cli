@@ -58,8 +58,93 @@ fn archive_provider_reproducibility_offline_and_cache_repair() {
     changed.evidence.archive_sha256 = Some("0".repeat(64));
     std::fs::remove_dir_all(path).unwrap();
     assert_eq!(p.ensure(&changed).unwrap_err().code, "CONTENT_CHANGED");
+    assert!(p.store.get(&locked).is_err());
+    changed.evidence.archive_sha256 = locked.evidence.archive_sha256.clone();
+    changed.files[0].sha256 = "0".repeat(64);
+    changed.tree_sha256 = tree_digest(&changed.files).unwrap();
+    assert_eq!(p.ensure(&changed).unwrap_err().code, "CONTENT_CHANGED");
+    assert!(p.store.get(&locked).is_err());
+    changed = locked.clone();
+    changed.directory = "different-skill".into();
+    assert_eq!(p.ensure(&changed).unwrap_err().code, "SKILL_NAME_MISMATCH");
+    assert!(p.store.get(&locked).is_err());
     assert!(Store::new(temp.path().join("cache")).path("../x").is_err());
 }
+
+#[test]
+fn legacy_lock_with_mismatched_metadata_version_restores_cold_cache() {
+    let skill = b"---\nname: example\ndescription: Test skill\nmetadata: {version: '0.9.0'}\n---\n";
+    let declaration = metadata("example", "1.2.3", "");
+    let archive = zip(&[("SKILL.md", skill), ("skill.toml", declaration.as_bytes())]);
+    let hash = digest(&archive);
+    let server = Server::new(move |_, _| Reply::bytes("application/zip", archive.clone()));
+    let temp = tempfile::tempdir().unwrap();
+    let m = manifest();
+    let dependency = Dependency {
+        url: Some(format!("{}/skill.zip", server.url)),
+        version: Some("=1.2.3".into()),
+        sha256: Some(hash.clone()),
+        ..Dependency::default()
+    };
+    let source = m.source(&dependency).unwrap();
+    let mut warm = sources::Provider::new(&m, temp.path().join("warm"), false, true).unwrap();
+    let candidate = warm.candidates(&source, &dependency).unwrap().remove(0);
+    // Record the bytes and authoritative TOML metadata that the pre-fallback resolver locked.
+    let raw = tempfile::tempdir().unwrap();
+    std::fs::write(raw.path().join("SKILL.md"), skill).unwrap();
+    std::fs::write(raw.path().join("skill.toml"), &declaration).unwrap();
+    let (tree_sha256, files) = warm.store.publish(raw.path()).unwrap();
+    let locked = LockedPackage {
+        source: source.clone(),
+        candidate: candidate.clone(),
+        directory: "example".into(),
+        metadata: Metadata {
+            name: "example".into(),
+            license: Some("MIT".into()),
+            description: Some("Test skill".into()),
+            dependency_metadata: MetadataKind::Upstream,
+            metadata_digest: Some(digest(declaration.as_bytes())),
+            dependencies: BTreeMap::new(),
+            diagnostics: vec![],
+        },
+        tree_sha256,
+        tree_algorithm: "skill-tree-sha256-v1".into(),
+        files,
+        evidence: Evidence {
+            archive_sha256: Some(hash),
+            ..Evidence::default()
+        },
+        dependencies: BTreeMap::new(),
+        acquisition: dependency.clone(),
+    };
+    lock(vec![locked.clone()]).validate().unwrap();
+    let warm_root = warm.ensure(&locked).unwrap();
+    assert_eq!(server.requests.load(Ordering::SeqCst), 0);
+    let mut cold = sources::Provider::new(&m, temp.path().join("cold"), false, true).unwrap();
+    assert_eq!(
+        cold.materialize(&source, &candidate, &dependency, None)
+            .unwrap_err()
+            .code,
+        "VERSION_MISMATCH"
+    );
+    assert!(cold.store.get(&locked).is_err());
+    let cold_root = cold.ensure(&locked).unwrap();
+    assert_eq!(server.requests.load(Ordering::SeqCst), 2);
+    for root in [warm_root, cold_root] {
+        assert_eq!(std::fs::read(root.join("SKILL.md")).unwrap(), skill);
+        assert_eq!(
+            std::fs::read_to_string(root.join("skill.toml")).unwrap(),
+            declaration
+        );
+    }
+    assert_eq!(
+        cold.materialize(&source, &candidate, &dependency, Some(&locked))
+            .unwrap_err()
+            .code,
+        "VERSION_MISMATCH"
+    );
+}
+
 #[test]
 fn archives_reject_traversal_links_duplicates_case_and_size() {
     let temp = tempfile::tempdir().unwrap();

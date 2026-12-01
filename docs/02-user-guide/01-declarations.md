@@ -24,7 +24,7 @@ tag_pattern = "release-v{version}"
 
 发布者可在 Skill 根目录加入 `skill.toml`，以 `[package]` 声明名称、版本、描述、许可证，以 `[dependencies.alias]` 声明直接 Skill 依赖。传递依赖中的 Registry 别名必须由根项目配置；远端包不能更改用户的 Registry 设置。未知字段和非法来源组合会被拒绝。
 
-包自身的版本推荐写在 `SKILL.md` 的 YAML frontmatter 中，例如 `metadata: {version: "1.2.0"}`。包含 `skill.toml` 的包必须在 `metadata.version` 或 `[package].version` 中提供版本；仅在 YAML 中声明依赖的包可以省略自身版本。提供的版本必须是完整 SemVer，并与选定的发布版本一致。两处都填时，值也必须一致。按 Git revision 锁定时使用提交标识。依赖条目的版本约束各自声明。需要兼容旧版 CLI 时，可在 `skill.toml` 保留一致的 `[package].version`。
+包自身的版本推荐写在 `SKILL.md` 的 YAML frontmatter 中，例如 `metadata: {version: "1.2.0"}`。包含 `skill.toml` 的包必须在 `metadata.version` 或 `[package].version` 中提供版本。仅在 YAML 中声明依赖的包可以省略自身版本。提供的版本必须是完整 SemVer，并与选定的发布版本一致。两处都填时，值也必须一致。frontmatter 顶层的 `version` 是辅助信息，和选定的发布版本不一致时只产生诊断。按 Git revision 锁定时使用完整提交标识。依赖条目的版本约束各自声明。需要兼容旧版 CLI 时，可在 `skill.toml` 保留一致的 `[package].version`。
 
 旧 Skill 仍可安装。若确知其完整依赖，在根声明中用 `[[package_metadata]]` 精确匹配来源和版本，并设 `complete = true`。补充声明进入锁文件和 BOM。已有上游依赖声明的包不能使用补充声明。示例见[设计规范](https://github.com/coolplayagent/skill-bom-cli/blob/main/codespec/design/skill-bom-cli.md)。
 
