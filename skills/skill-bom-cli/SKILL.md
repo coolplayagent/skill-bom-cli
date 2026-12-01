@@ -35,9 +35,12 @@ metadata:
   可先用 `sync --dry-run` 查看部署计划。
 - 执行用户要求的部署前，用 `install --dry-run` 查看将新增、替换或移除的内容，以及可能的冲突。
 - 使用本地技能前，检查其 `skill.toml` 或 `SKILL.md` 的 `metadata.dependencies.skills` 中是否声明了依赖。
-  如果父目录下缺少任一已声明的依赖，主动运行 `skill-bom install-deps <skill-directory>`，
-  在同一父目录中安装依赖，安装成功后再使用该技能。没有声明依赖或依赖已齐全时，跳过安装。
-  可用 `--dry-run` 预览变更。详见[本地技能的依赖](references/commands.md#dependencies-of-a-local-skill)。
+  如果父目录下缺少任一已声明的依赖，主动在同一父目录中补齐依赖。有 `skill.lock` 时运行
+  `skill-bom install-deps <skill-directory> --locked`，否则运行
+  `skill-bom install-deps <skill-directory>`。安装成功后再使用该技能。按锁安装失败时，报告错误并暂停使用该技能。
+  没有声明依赖或依赖已齐全时，跳过安装。可用 `--dry-run` 预览变更。
+- 需要固定单个技能的依赖版本时，运行 `skill-bom lock --skill <skill-directory>`，在该技能目录内生成
+  `skill.lock`。生成锁只解析依赖，可用相同的来源配置按锁安装。详见[本地技能的依赖](references/commands.md#dependencies-of-a-local-skill)。
 - 使用 `--agent universal|codex|claude-code|cursor|relayagent` 选择智能体，或通过 `[install].agent` 保存选择。
   默认安装目录为 `.agents/skills/`。RelayAgent 的项目目录为 `.skills/`，全局目录为 `~/.relay/skills/`。
   在同一配置层级中，智能体与目标路径选项互斥。列出技能、校验安装内容和导出已安装技能的物料清单时，沿用同一选择。

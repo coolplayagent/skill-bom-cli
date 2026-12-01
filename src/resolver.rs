@@ -277,22 +277,23 @@ struct Frame {
 }
 
 fn compatible(p: &LockedPackage, reqs: &[Requirement]) -> bool {
-    reqs.iter().all(|r| {
-        p.candidate.matches(&r.dependency)
-            && match p.source {
-                Source::Archive { .. } => {
-                    r.dependency.sha256.as_deref().map(str::to_ascii_lowercase)
-                        == p.acquisition.sha256.as_deref().map(str::to_ascii_lowercase)
-                        && r.dependency.subdir == p.acquisition.subdir
-                }
-                Source::Git { .. } => {
-                    r.dependency.tag_pattern.as_deref().unwrap_or("v{version}")
-                        == p.acquisition.tag_pattern.as_deref().unwrap_or("v{version}")
-                        || r.dependency.rev.is_some()
-                }
-                _ => true,
+    reqs.iter().all(|r| matches_request(p, &r.dependency))
+}
+pub(crate) fn matches_request(p: &LockedPackage, dependency: &Dependency) -> bool {
+    p.candidate.matches(dependency)
+        && match p.source {
+            Source::Archive { .. } => {
+                dependency.sha256.as_deref().map(str::to_ascii_lowercase)
+                    == p.acquisition.sha256.as_deref().map(str::to_ascii_lowercase)
+                    && dependency.subdir == p.acquisition.subdir
             }
-    })
+            Source::Git { .. } => {
+                dependency.tag_pattern.as_deref().unwrap_or("v{version}")
+                    == p.acquisition.tag_pattern.as_deref().unwrap_or("v{version}")
+                    || dependency.rev.is_some()
+            }
+            _ => true,
+        }
 }
 fn check_skill_names(p: &LockedPackage, reqs: &[Requirement]) -> Result<()> {
     for r in reqs {

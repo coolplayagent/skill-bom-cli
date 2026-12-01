@@ -4,11 +4,11 @@
 | --- | --- |
 | `init` | 创建最小声明，不覆盖已有文件 |
 | `validate` | 校验 TOML、来源组合和配置引用 |
-| `lock` | 解析依赖图并写锁，不部署 |
+| `lock [--skill <skill-directory>]` | 解析依赖图并生成项目的 `skills.lock` 或单个 Skill 的 `skill.lock` |
 | `update [alias]` | 请求升级全部或一个根依赖 |
 | `sync [alias]` | 升级允许的版本、校验完整依赖图并部署，成功后写锁 |
 | `install` | 按锁部署；无锁时创建锁 |
-| `install-deps <skill-directory> [--dry-run] [--update]` | 解析本地 Skill 的声明，将依赖安装在同级目录 |
+| `install-deps <skill-directory> [--dry-run] [--locked\|--update]` | 将本地 Skill 的依赖安装在同级目录，`--locked` 使用该 Skill 的 `skill.lock` |
 | `tree` / `why <package>` | 查看图及引入路径 |
 | `list` / `verify` | 查看安装记录及内容漂移 |
 | `bom` | 导出锁定或安装 BOM |

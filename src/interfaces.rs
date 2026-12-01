@@ -45,8 +45,12 @@ pub enum Command {
     Init,
     /// Validate TOML, source combinations and root registry references.
     Validate,
-    /// Resolve dependencies and write skills.lock without deploying.
-    Lock,
+    /// Resolve dependencies and write skills.lock (or a local Skill's skill.lock) without deploying.
+    Lock {
+        /// Resolve the dependencies of an existing local Skill.
+        #[arg(long, value_name = "SKILL_DIRECTORY")]
+        skill: Option<PathBuf>,
+    },
     /// Update all packages or one root alias, retaining other versions when possible.
     Update { alias: Option<String> },
     /// Update allowed versions and deploy the resolved graph in one operation.
@@ -70,6 +74,9 @@ pub enum Command {
         directory: PathBuf,
         #[arg(long)]
         dry_run: bool,
+        /// Install exact pins from the local Skill's skill.lock.
+        #[arg(long, conflicts_with = "update")]
+        locked: bool,
         /// Re-resolve the local declaration, preserving installed siblings.
         #[arg(long)]
         update: bool,

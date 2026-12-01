@@ -12,6 +12,127 @@ use std::sync::{
 };
 
 #[test]
+fn standalone_lock_pins_transitive_content_without_deploying() {
+    let tokenizer = archive("tokenizer", "1.0.0");
+    let tokenizer_hash = digest(&tokenizer);
+    let parser = Arc::new(OnceLock::<Vec<u8>>::new());
+    let parser_bytes = parser.clone();
+    let server = Server::new(move |path, _| match path {
+        "/parser.zip" => Reply::bytes("application/zip", parser_bytes.get().unwrap().clone()),
+        "/tokenizer.zip" => Reply::bytes("application/zip", tokenizer.clone()),
+        _ => Reply::status(404, "unexpected fixture request"),
+    });
+    let dependency = |name: &str, hash: &str| {
+        format!(
+            "[dependencies.{name}]\nurl='{}/{name}.zip'\nsha256='{hash}'\nversion='=1.0.0'\n",
+            server.url
+        )
+    };
+    parser
+        .set(zip(&[
+            ("SKILL.md", b"---\nname: parser\ndescription: Parser\n---\n"),
+            (
+                "skill.toml",
+                metadata("parser", "1.0.0", &dependency("tokenizer", &tokenizer_hash)).as_bytes(),
+            ),
+        ]))
+        .unwrap();
+    let declaration = metadata(
+        "review",
+        "1.0.0",
+        &dependency("parser", &digest(parser.get().unwrap())),
+    );
+    let author = tempfile::tempdir().unwrap();
+    let review = local_skill(author.path(), "review");
+    std::fs::write(review.join("skill.toml"), &declaration).unwrap();
+    let lock_args = ["lock", "--skill", "review", "--format", "json"];
+    let install_args = ["install-deps", "review", "--locked", "--format", "json"];
+    assert_eq!(
+        json(run(author.path(), &install_args), 1)["error"]["code"],
+        "LOCK_REQUIRED"
+    );
+    assert_eq!(
+        run(
+            author.path(),
+            &["install-deps", "review", "--locked", "--update"]
+        )
+        .status
+        .code(),
+        Some(2)
+    );
+    assert_eq!(json(run(author.path(), &lock_args), 0)["packages"], 2);
+    let lock_path = review.join("skill.lock");
+    let original = std::fs::read(&lock_path).unwrap();
+    json(run(author.path(), &lock_args), 0);
+    assert_eq!(std::fs::read(&lock_path).unwrap(), original);
+    assert!(!author.path().join(".skill-bom").exists());
+    assert!(!author.path().join("parser").exists());
+    assert!(!author.path().join("skills.lock").exists());
+
+    let reader = tempfile::tempdir().unwrap();
+    let review = local_skill(reader.path(), "review");
+    let lock_path = review.join("skill.lock");
+    std::fs::write(review.join("skill.toml"), metadata("review", "1.0.0", "")).unwrap();
+    std::fs::write(&lock_path, &original).unwrap();
+    assert_eq!(
+        json(run(reader.path(), &install_args), 1)["error"]["code"],
+        "MANIFEST_CHANGED"
+    );
+    std::fs::write(review.join("skill.toml"), &declaration).unwrap();
+    let mut tampered: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    let parser_id = tampered["roots"]["parser"]["package"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let tokenizer_id = tampered["packages"][&parser_id]["dependencies"]["tokenizer"]["package"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    tampered["packages"][&parser_id]["dependencies"] = serde_json::json!({});
+    tampered["packages"]
+        .as_object_mut()
+        .unwrap()
+        .remove(&tokenizer_id);
+    std::fs::write(&lock_path, serde_json::to_vec(&tampered).unwrap()).unwrap();
+    let requests = server.requests.load(Ordering::SeqCst);
+    assert_eq!(
+        json(run(reader.path(), &install_args), 1)["error"]["code"],
+        "LOCK_INVALID"
+    );
+    assert_eq!(server.requests.load(Ordering::SeqCst), requests + 1);
+    assert!(!reader.path().join(".skill-bom").exists());
+    assert!(!reader.path().join("parser").exists());
+
+    std::fs::write(&lock_path, &original).unwrap();
+    let mut preview_args = install_args.to_vec();
+    preview_args.push("--dry-run");
+    assert_eq!(
+        json(run(reader.path(), &preview_args), 0)["changes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(server.requests.load(Ordering::SeqCst), requests + 2);
+    assert!(!reader.path().join(".skill-bom").exists());
+    assert!(!reader.path().join("parser").exists());
+    let mut offline_args = install_args.to_vec();
+    offline_args.push("--offline");
+    json(run(reader.path(), &offline_args), 0);
+    assert!(reader.path().join("parser/SKILL.md").exists());
+    assert!(reader.path().join("tokenizer/SKILL.md").exists());
+    let state = reader.path().join(".skill-bom/state.json");
+    let installed = std::fs::read(&state).unwrap();
+    assert_eq!(
+        json(run(reader.path(), &offline_args), 0)["changes"],
+        serde_json::json!([])
+    );
+    assert_eq!(std::fs::read(state).unwrap(), installed);
+    assert_eq!(std::fs::read(lock_path).unwrap(), original);
+    assert_eq!(server.requests.load(Ordering::SeqCst), requests + 2);
+}
+
+#[test]
 fn install_deps_deploys_siblings_and_keeps_shared_pins() {
     let data = tempfile::tempdir().unwrap();
     let cwd = tempfile::tempdir().unwrap();
@@ -365,15 +486,32 @@ fn install_deps_backtracks_around_shared_pins_and_can_update_private_pins() {
         args.extend(flags);
         json(run(root, &args), exit)
     };
+    let lock = |skill: &Path| {
+        json(
+            run(
+                root,
+                &[
+                    "lock",
+                    "--skill",
+                    skill.to_str().unwrap(),
+                    "--manifest",
+                    "sources.toml",
+                    "--format",
+                    "json",
+                ],
+            ),
+            0,
+        )
+    };
     let shared = root.join("shared");
     let owner = local_skill(&shared, "owner");
     set_parser(&owner, "1.0.0");
     invoke(&owner, &[], 0);
+    lock(&owner);
     assert_eq!(
-        invoke(&owner, &["--offline"], 0)["packages"][0]["directory"],
+        invoke(&owner, &["--locked", "--offline"], 0)["packages"][0]["directory"],
         "文档解析"
     );
-    block_parser_requests.store(true, Ordering::SeqCst);
     let client = local_skill(&shared, "client");
     std::fs::write(
         client.join("skill.toml"),
@@ -384,6 +522,33 @@ fn install_deps_backtracks_around_shared_pins_and_can_update_private_pins() {
         ),
     )
     .unwrap();
+    lock(&client);
+    let pinned = skill_bom::config::read_lock(&client.join("skill.lock")).unwrap();
+    assert_eq!(pinned.packages.len(), 1);
+    assert_eq!(
+        pinned
+            .packages
+            .values()
+            .next()
+            .unwrap()
+            .candidate
+            .version
+            .as_deref(),
+        Some("3.0.0")
+    );
+    let state = shared.join(".skill-bom/state.json");
+    let original_state = std::fs::read(&state).unwrap();
+    let requests = server.requests.load(Ordering::SeqCst);
+    let conflicts = invoke(&client, &["--locked"], 1);
+    assert!(
+        conflicts["conflicts"][0]
+            .as_str()
+            .unwrap()
+            .contains("文档解析")
+    );
+    assert_eq!(std::fs::read(state).unwrap(), original_state);
+    assert_eq!(server.requests.load(Ordering::SeqCst), requests);
+    block_parser_requests.store(true, Ordering::SeqCst);
     let result = invoke(&client, &[], 0);
     assert_eq!(result["changes"].as_array().unwrap().len(), 1);
     let composer = std::fs::read_to_string(shared.join("composer/skill.toml")).unwrap();
@@ -397,6 +562,19 @@ fn install_deps_backtracks_around_shared_pins_and_can_update_private_pins() {
             .contains("文档解析")
     );
     block_parser_requests.store(false, Ordering::SeqCst);
+    lock(&owner);
+    let state = shared.join(".skill-bom/state.json");
+    let original_state = std::fs::read(&state).unwrap();
+    let requests = server.requests.load(Ordering::SeqCst);
+    let denied = invoke(&owner, &["--locked"], 1);
+    assert!(
+        denied["conflicts"][0]
+            .as_str()
+            .unwrap()
+            .contains("文档解析")
+    );
+    assert_eq!(std::fs::read(state).unwrap(), original_state);
+    assert_eq!(server.requests.load(Ordering::SeqCst), requests);
 
     let private = root.join("private");
     let owner = local_skill(&private, "owner");
@@ -419,7 +597,8 @@ fn install_deps_backtracks_around_shared_pins_and_can_update_private_pins() {
     );
     assert_eq!(std::fs::read_to_string(&parser).unwrap(), version_two);
     set_parser(&owner, "1.0.0");
-    let result = invoke(&owner, &["--update"], 0);
+    lock(&owner);
+    let result = invoke(&owner, &["--locked", "--offline"], 0);
     assert_eq!(result["packages"][0]["action"], "replace");
     assert!(
         std::fs::read_to_string(parser)

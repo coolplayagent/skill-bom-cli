@@ -1,25 +1,35 @@
-//! Resolve a local Skill declaration and install only its sibling dependencies.
+//! Resolve, lock and install the dependencies of an existing local Skill.
 use super::{report_warnings, strict};
 use crate::domain::*;
 use crate::installer::{self, local};
 use crate::interfaces::{Cli, Output};
 use crate::resolver::{self, Resolver};
-use crate::{config, env, paths, sources::Provider, store};
+use crate::{
+    config, env, paths,
+    sources::{self, Provider},
+    store,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-pub(super) fn install(cli: &Cli, directory: &Path, dry_run: bool, update: bool) -> Result<Output> {
+pub(super) enum Action {
+    Lock,
+    Install {
+        dry_run: bool,
+        update: bool,
+        locked: bool,
+    },
+}
+
+pub(super) fn run(cli: &Cli, directory: &Path, action: Action) -> Result<Output> {
     if cli.target.is_some() || cli.agent.is_some() {
         return Err(Error::new(
             "SCOPE",
-            "install-deps derives its target from the local Skill directory",
+            "Local Skill commands use the supplied Skill directory instead of --target or --agent",
             2,
         ));
     }
     let directory = paths::absolute(directory)?;
-    let target = directory
-        .parent()
-        .ok_or_else(|| Error::new("PATH", "A Skill directory must have a parent", 2))?;
     let skill = store::skill(&directory)?;
     let basename = directory
         .file_name()
@@ -76,6 +86,61 @@ pub(super) fn install(cli: &Cli, directory: &Path, dry_run: bool, update: bool) 
         declaration,
         package.as_ref().map(|p| &p.version),
     ))?;
+    let lock_path = directory.join("skill.lock");
+    let mut provider = Provider::new(
+        &manifest,
+        dirs.cache_dir().join("content-v1"),
+        cli.offline,
+        cli.strict_metadata,
+    )?;
+    let Action::Install {
+        dry_run,
+        update,
+        locked,
+    } = action
+    else {
+        let installation = local::Installation::new(&skill.name, None, false)?;
+        let mut lock = Resolver::new(&manifest, &mut provider, None, BTreeSet::new())
+            .resolve_checked(
+                |_| false,
+                |lock| {
+                    let conflicts = installation.conflicts(lock);
+                    if conflicts.is_empty() {
+                        Ok(())
+                    } else {
+                        Err(Error::new("INSTALL_CONFLICT", conflicts.join("\n"), 1))
+                    }
+                },
+            )?;
+        lock.manifest_digest = declaration_digest;
+        if cli.strict_metadata {
+            strict(&lock)?;
+        }
+        report_warnings(&lock, cli.offline);
+        config::write_lock(&lock_path, &lock)?;
+        return Output::json(serde_json::json!({
+            "skill": skill.name,
+            "lock": lock_path,
+            "packages": lock.packages.len(),
+            "manifest_digest": lock.manifest_digest,
+        }));
+    };
+    let standalone = if locked {
+        let lock = read_skill_lock(&lock_path, &declaration_digest)?;
+        check_locked_edges(
+            &manifest,
+            &lock,
+            &skill.name,
+            &lock.roots,
+            &manifest.dependencies,
+        )?;
+        Some(lock)
+    } else {
+        None
+    };
+    let target = directory
+        .parent()
+        .ok_or_else(|| Error::new("PATH", "A Skill directory must have a parent", 2))?;
     let render = |lock: Option<&Lock>, plan: installer::Plan| {
         let actions: BTreeMap<_, _> = plan
             .changes
@@ -125,22 +190,20 @@ pub(super) fn install(cli: &Cli, directory: &Path, dry_run: bool, update: bool) 
         guard = Some(installer::acquire(target, local::OWNER)?);
         previous = installer::read(target, local::OWNER)?;
     }
-    let mut provider = Provider::new(
-        &manifest,
-        dirs.cache_dir().join("content-v1"),
-        cli.offline,
-        cli.strict_metadata,
-    )?;
-    let pinned = previous
-        .as_ref()
-        .map(|state| local::root_lock(state, &skill.name))
-        .transpose()?
-        .flatten();
-    let installation = local::Installation::new(&skill.name, previous.as_ref(), update)?;
-    let reused = pinned.is_some() && !update;
-    let lock = if let Some(pinned) = pinned
-        && !update
-    {
+    let pinned = if locked || update {
+        None
+    } else {
+        previous
+            .as_ref()
+            .map(|state| local::root_lock(state, &skill.name))
+            .transpose()?
+            .flatten()
+    };
+    let installation = local::Installation::new(&skill.name, previous.as_ref(), update || locked)?;
+    let reused = pinned.is_some();
+    let lock = if let Some(lock) = standalone {
+        lock
+    } else if let Some(pinned) = pinned {
         if pinned.manifest_digest != declaration_digest {
             return Err(Error::new(
                 "MANIFEST_CHANGED",
@@ -205,9 +268,15 @@ pub(super) fn install(cli: &Cli, directory: &Path, dry_run: bool, update: bool) 
         .iter()
         .map(|change| change.package.as_str())
         .collect();
-    for (id, p) in &lock.packages {
-        if additions.contains(id.as_str()) {
-            provider.ensure(p)?;
+    if locked {
+        if prepared.plan.conflicts.is_empty() {
+            verify_locked_packages(&manifest, &lock, target, &additions, &mut provider)?;
+        }
+    } else {
+        for (id, p) in &lock.packages {
+            if additions.contains(id.as_str()) {
+                provider.ensure(p)?;
+            }
         }
     }
     let plan = if !dry_run && prepared.needs_commit() {
@@ -231,4 +300,104 @@ pub(super) fn install(cli: &Cli, directory: &Path, dry_run: bool, update: bool) 
         prepared.plan
     };
     render(Some(&lock), plan)
+}
+
+fn read_skill_lock(path: &Path, declaration_digest: &str) -> Result<Lock> {
+    let regenerate = "Run lock --skill <skill-directory> using the same source configuration.";
+    match std::fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(
+                Error::new("LOCK_REQUIRED", "Local Skill requires skill.lock", 1).hint(regenerate),
+            );
+        }
+        result => {
+            result?;
+        }
+    }
+    let lock = config::read_lock(path)?;
+    if lock.manifest_digest != declaration_digest {
+        return Err(Error::new(
+            "MANIFEST_CHANGED",
+            "Local Skill dependency declaration changed",
+            1,
+        )
+        .hint(regenerate));
+    }
+    Ok(lock)
+}
+
+fn check_locked_edges(
+    manifest: &config::Manifest,
+    lock: &Lock,
+    parent: &str,
+    edges: &BTreeMap<String, Edge>,
+    dependencies: &BTreeMap<String, Dependency>,
+) -> Result<()> {
+    let invalid = |message| Error::new("LOCK_INVALID", message, 1).package(parent);
+    if edges.len() != dependencies.len() {
+        return Err(invalid(
+            "Locked dependency count differs from its declaration".to_owned(),
+        ));
+    }
+    for (alias, dependency) in dependencies {
+        let source = manifest.source(dependency)?;
+        let package = edges
+            .get(alias)
+            .filter(|edge| edge.package == source.id() && edge.request == dependency.request())
+            .map(|edge| &lock.packages[&edge.package])
+            .filter(|package| resolver::matches_request(package, dependency))
+            .ok_or_else(|| {
+                invalid(format!(
+                    "Locked dependency {alias} does not satisfy its declaration"
+                ))
+            })?;
+        if let Some(name) = &dependency.expected_skill_name {
+            package.check_skill_name(name)?;
+        }
+    }
+    Ok(())
+}
+
+fn verify_locked_packages(
+    manifest: &config::Manifest,
+    lock: &Lock,
+    target: &Path,
+    additions: &BTreeSet<&str>,
+    provider: &mut Provider<'_>,
+) -> Result<()> {
+    let mut pending: Vec<_> = lock.roots.values().collect();
+    let mut checked = BTreeSet::new();
+    while let Some(edge) = pending.pop() {
+        let id = edge.package.as_str();
+        if !checked.insert(id) {
+            continue;
+        }
+        let package = &lock.packages[id];
+        let root = if additions.contains(id) {
+            provider.ensure(package)?
+        } else {
+            let root = target.join(&package.directory);
+            store::validate_skill(&root, package)?;
+            root
+        };
+        let metadata =
+            sources::metadata(manifest, &package.source, &package.candidate, &root, false)?;
+        if json_digest(&metadata)? != json_digest(&package.metadata)? {
+            return Err(Error::new(
+                "LOCK_INVALID",
+                "Locked metadata differs from verified Skill content",
+                1,
+            )
+            .package(id));
+        }
+        check_locked_edges(
+            manifest,
+            lock,
+            id,
+            &package.dependencies,
+            &metadata.dependencies,
+        )?;
+        pending.extend(package.dependencies.values());
+    }
+    Ok(())
 }

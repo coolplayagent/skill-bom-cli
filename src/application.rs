@@ -22,13 +22,29 @@ pub fn run(cli: &Cli) -> Result<Output> {
     if let Command::Auth { command } = &cli.command {
         return authenticate(command, cli.offline);
     }
-    if let Command::InstallDeps {
-        directory,
-        dry_run,
-        update,
-    } = &cli.command
-    {
-        return local::install(cli, directory, *dry_run, *update);
+    match &cli.command {
+        Command::Lock {
+            skill: Some(directory),
+        } => {
+            return local::run(cli, directory, local::Action::Lock);
+        }
+        Command::InstallDeps {
+            directory,
+            dry_run,
+            update,
+            locked,
+        } => {
+            return local::run(
+                cli,
+                directory,
+                local::Action::Install {
+                    dry_run: *dry_run,
+                    update: *update,
+                    locked: *locked,
+                },
+            );
+        }
+        _ => {}
     }
     let agent = cli.agent.as_deref().map(str::parse).transpose()?;
     let mut scope = config::Scope::with_agent(
@@ -93,7 +109,7 @@ pub fn run(cli: &Cli) -> Result<Output> {
         Command::Validate => {
             Output::json(serde_json::json!({"valid":true,"manifest_digest":manifest.digest()?}))
         }
-        Command::Lock | Command::Update { .. } | Command::Sync { .. } => {
+        Command::Lock { skill: None } | Command::Update { .. } | Command::Sync { .. } => {
             if matches!(cli.command, Command::Sync { .. }) && cli.offline {
                 return Err(Error::new(
                     "SYNC_OFFLINE",
@@ -302,6 +318,7 @@ pub fn run(cli: &Cli) -> Result<Output> {
         Command::Init
         | Command::Schema { .. }
         | Command::Auth { .. }
+        | Command::Lock { skill: Some(_) }
         | Command::InstallDeps { .. } => {
             unreachable!("handled before manifest loading")
         }
