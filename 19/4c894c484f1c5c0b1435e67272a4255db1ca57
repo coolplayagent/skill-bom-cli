@@ -1,0 +1,61 @@
+tests/resolver.rs
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 118-146
+  s_c5b2dcc7bf76e2::t_783b8843603e5e 117
+codespec/design/skill-bom-cli.md
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 34-40
+tests/sources.rs
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 61-70,73-147
+src/config/skill.rs
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 94-95,97-112
+src/config/package.rs
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 27,51-83,85
+src/domain/skill.rs
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 76-83,100-106
+src/store.rs
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 197-215,227,229,234,237
+src/resolver.rs
+  s_c5b2dcc7bf76e2::t_d2743da048c442 170-171,174,312-316
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 172-173,297-308
+src/domain.rs
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 170-172,358-373,384-408
+tests/cli/local_install.rs
+  s_c5b2dcc7bf76e2::t_d2743da048c442 1-429
+codespec/test/skill-bom-cli.md
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 11,16
+tests/skills.rs
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 61-62,243-282,304-328
+BUILD.bazel
+  s_c5b2dcc7bf76e2::t_d2743da048c442 63
+src/config/skill_sources.rs
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 50,70-73,88,101-113
+  s_c5b2dcc7bf76e2::t_fa871e5f71c3ea 114
+tests/cli.rs
+  s_c5b2dcc7bf76e2::t_d2743da048c442 2-3,12,334,352
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 8,28-30,37-38,51-52,70-142,147-153,179-191,244-250,252,260,300-304,306,314-315,353-374,389-401
+src/application.rs
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 135,200
+src/sources/mod.rs
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 9,45-48,53-61,67,70-122,202-206,254,273-276
+src/application/local.rs
+  s_c5b2dcc7bf76e2::t_9c07853d383045 140,194-201
+codespec/requirements/skill-bom-cli.md
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 15
+docs/02-user-guide/01-declarations.md
+  s_c5b2dcc7bf76e2::t_055bf99d29dbb4 27,55,71,73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6+huawei.4",
+  "base_commit_sha": "194c894c484f1c5c0b1435e67272a4255db1ca57",
+  "prompts": {},
+  "sessions": {
+    "s_c5b2dcc7bf76e2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22f27-7da2-74a2-8a76-3c3045df8112",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "l00798124 <liyanqi6@huawei.com>"
+    }
+  }
+}
