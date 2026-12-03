@@ -34,7 +34,8 @@ skill-bom install --locked
 skill-bom verify
 ```
 
-确认输出中的声明、锁文件和目标路径。后续执行 `list`、`verify` 和安装视图 BOM 时沿用相同的作用域及 Agent 或目标。
+确认输出中的声明、锁文件和目标路径。只做声明校验时，运行 `validate` 即可，详见[声明校验与诊断](configuration.md#声明校验与诊断)。
+后续执行 `list`、`verify` 和安装视图 BOM 时沿用相同的作用域及 Agent 或目标。
 普通 `install` 沿用已有锁，无锁时解析并在实际安装前写锁。`--locked` 要求锁与声明匹配。
 `--frozen` 等同于按锁且离线，要求已验证的完整缓存。在线发现缓存损坏时会重新获取并按锁校验。
 预览会显示增删、替换及冲突，可以填充缓存，目标和锁保持原样。发生冲突时先按[恢复流程](troubleshooting.md#安装失败后的恢复)处理。
@@ -50,7 +51,9 @@ skill-bom install-deps "./local skills/codehub-mr-review" --manifest skills.toml
 
 本地目录名应与 `SKILL.md` 中的名称一致。直接和传递依赖平铺到该目录的父目录。
 声明提供全部根依赖，`--manifest` 或 `--global` 选定注册表、来源映射和补充元数据，具体优先级见[依赖声明](configuration.md#技能依赖声明)。
-预览显示声明路径、目标和新增、恢复、替换、复用或冲突结果，可以填充缓存。
+先核对依赖声明与同级目录，跳过无声明、无依赖或依赖已齐全的技能。`LOCAL_DECLARATION` 表示本地技能没有依赖声明，应跳过安装。
+预览可以填充缓存，成功后显示声明路径、目标和新增、恢复、替换、复用或冲突结果。
+若预览中途失败，报告本地声明与原先选定的目标，同时保留错误码，注明计划和部署各自完成到哪一步。
 
 - **直接安装**使用 `install-deps`，同一声明的重复安装沿用目标记录中的版本。改动声明后可用 `--update` 重新解析。解析尝试兼容其他本地技能共用的版本及已托管目录；单个技能不再使用的依赖仍留在同级目录。直接安装忽略 `skill.lock`。
 - **按锁安装**先用 `lock --skill` 独立于目标解析完整依赖图，生成技能目录内的 `skill.lock`。该命令可填充缓存。将锁与声明一起交付，使用相同来源配置执行 `install-deps --locked`，验证并部署锁定内容，跳过候选版本查询。可加 `--dry-run` 和 `--offline`；`--locked` 与 `--update` 互斥。锁缺失或声明变化时按[恢复流程](troubleshooting.md#安装失败后的恢复)处理。
@@ -75,6 +78,7 @@ skill-bom bom --skill ./code-review --format spdx-json
 ```
 
 项目和全局模式默认使用 `--from lock`。锁定视图可在部署前离线导出；安装视图检查目标内容，发现漂移仍输出诊断 BOM 并返回退出码 1。
+CLI 将清单写到 stdout。需要文件时，将 stdout 保存到用户指定的 UTF-8 文件并检查退出码，stderr 中的诊断应单独保留。
 `bom --skill` 只支持锁定视图，从该目录的 `skill.lock` 读取依赖，以 `SKILL.md` 中的名称作为根，省略 `--manifest`、`--global`、`--target` 和 `--agent`。
 它可在安装前离线导出 JSON 或 SPDX JSON。对同一锁用 `--timestamp RFC3339` 或 `SOURCE_DATE_EPOCH` 固定时间，可复现导出。
 

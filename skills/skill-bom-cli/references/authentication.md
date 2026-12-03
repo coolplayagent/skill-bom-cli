@@ -38,6 +38,7 @@ skill-bom auth logout --origin https://clawhub.ai
 AgentCenter 使用 `X-Auth-Token`，ClawHub 使用 Bearer。先用注册表配置中非空的 `token_env`，否则读取当前来源已保存的凭据。
 显式令牌被拒后，修正同一环境变量再重试。ClawHub 无凭据时仍可访问公共资源，AgentCenter 需要有效凭据。
 GitHub 下载交接及跨来源跳转不会收到原始注册表凭据；Git 和普通 HTTPS 归档独立认证。
+遇到 `AUTH_REQUIRED` 时从当前声明确认注册表来源，先检查该来源的 `auth status --origin URL`。缺少有效凭据时，由用户对该来源登录或提供获准的令牌配置，再沿用原声明重跑预览。密码选项只接收该来源所需的密码，禁止将环境中的其他凭据用作登录输入或替换原来源。
 
 `auth status` 仅读本地元数据，返回来源、登录方式（`w3` 或 `token`）、账号、过期信息和待清理状态。它无需访问网络或密钥环。
 令牌会话的 `expires_at`、`expiry_source` 和 `expired` 为 null。`--all` 返回按来源排序的 `sessions`，包括已保存账号和待清理记录。

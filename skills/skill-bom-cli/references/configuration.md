@@ -4,6 +4,29 @@
 使用 `skill-bom schema manifest|package|lock|installed|bom|error` 查看机器可读格式。
 凭据通过[身份验证](authentication.md)管理，声明、锁、BOM 和技能内容只保存非秘密数据。
 
+## 声明校验与诊断
+
+```sh
+skill-bom validate --manifest "./config/skills.toml" --format json
+```
+
+`validate` 只检查本地声明。成功时 stdout 返回 `valid: true` 和 `manifest_digest`，stderr 打印实际声明、锁和安装目标。
+报告中按依赖别名列出来源与版本或 revision。注册表来源先由 `registry` 找到根级 `[registries.<别名>]`，再以 `kind` 区分 AgentCenter 和 ClawHub。
+Git 看 `git` 和 `rev` 或 `version`，HTTPS 归档看 `url`、精确版本和完整 SHA-256。可用 `lock` 另行验证解析和获取，只有用户要求时才执行。
+
+声明无效时，`validate` 遇到首个错误即退出。记录进程退出码和 stderr 中的 `code`、`message`，以正在校验的文件为准。
+需要全面排查时，静态检查根配置和每条依赖，报告依赖别名、字段、问题和修法。需要用 CLI 确认后续诊断时，逐项处理临时副本中的已知错误并重新校验，保留相对路径含义。只有用户要求修正时才编辑原声明。
+
+| 错误码 | 字段与处理 |
+| --- | --- |
+| `REGISTRY` | 若项目依赖引用的 `registry` 别名未定义，在根级 `[registries.<别名>]` 配置已确认的注册表，或改用指向同一可靠来源的已定义别名。 |
+| `VERSION` | `version` 必须是 SemVer 约束。Git 发版使用 `version = "=1.0.0"` 匹配默认的 `v1.0.0` 标签，或加 `tag_pattern` 适配实际标签。直接写 `version = "v1.0.0"` 会返回 `VERSION`。 |
+| `SOURCE_COMBINATION` | 每条依赖须选择一种来源，并按该来源选用允许的版本字段。Git 可用 `rev` 或 `version`。两者同时提供、两者皆缺或使用单独的 `tag` 字段都会被拒绝。需要固定到提交时，使用核实过的完整 Git 提交 ID 作为 `rev`。 |
+| `TAG_PATTERN` | Git 自定义标签模式须和 `version` 一起使用，包含恰好一个 `{version}` 且不能以 `-` 开头。 |
+| `ARCHIVE_CONFIG` | 归档必须写成 `version = "=x.y.z"` 并提供 64 个十六进制字符的 `sha256`。从已核验的归档字节取得真实摘要。 |
+
+校验成功只表明声明符合规则。上游访问、版本可用性、实际归档摘要和目标状态需各自在解析或部署阶段确认。
+
 ## 注册表和项目声明
 
 ```toml
@@ -49,8 +72,9 @@ sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 ```
 
 示例标识和校验值须换成真实值。Git 来源接受 HTTPS 或 SSH，凭据由 Git 管理。
-`rev` 可指定提交、tag 或分支，工具会锁定到完整提交。也可用 `version` 按 tag 解析 SemVer，默认 `tag_pattern = "v{version}"`。`version` 和 `rev` 互斥。
-HTTPS ZIP 或 tar.gz 需要精确版本和 SHA-256。对 Git 和普通归档，用 `subdir` 指定非根包目录。
+`rev` 可指定提交、标签或分支，工具会锁定到完整提交。按发版标签解析时，用 `version` 指定 SemVer 约束，默认 `tag_pattern = "v{version}"`。
+例如 `release-v1.2.3` 可用 `version = "=1.2.3"` 和 `tag_pattern = "release-v{version}"`。`version` 和 `rev` 互斥。
+HTTPS ZIP 或 tar.gz 需要 `=x.y.z` 精确版本和完整的 64 个十六进制字符 SHA-256。对 Git 和普通归档，用 `subdir` 指定非根包目录。
 
 ## 技能依赖声明
 
