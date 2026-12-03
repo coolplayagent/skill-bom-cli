@@ -4,17 +4,10 @@
 退出码 0 表示完成（可能有警告），1 表示确定失败或漂移，2 表示输入无效或 I/O 及资源操作未完成，130 表示中断。
 预览可通过结果中的 `conflicts` 报告冲突。保留退出码、错误代码、阶段、依赖链和提示，报告时省略凭据与服务响应正文。
 
-## CLI 启动失败
-
-在[平台路径表](../SKILL.md#选择可执行文件)找不到匹配项，或对应二进制缺失、无法运行时，依次尝试：
-
-1. 查找系统已安装的 CLI。Windows PowerShell 用 `Get-Command skill-bom.exe -CommandType Application` 并读取 `Source`，Linux 或 macOS 用 `command -v skill-bom` 找到绝对可执行路径。对可信的同平台文件运行 `--version`，确认版本和目标子命令的 `--help` 符合需求后使用。
-2. 如果已有可信的本项目源码，且允许使用当前构建所需的工具链及缓存或网络，在该源码仓库根目录运行 `cargo build --locked --release --bin skill-bom --target-dir target`。构建成功后用仓库下的 `target/release/skill-bom`（Linux 或 macOS）或 `target/release/skill-bom.exe`（Windows）的绝对路径运行 `--version`。受限于离线时在构建命令上加 `--offline`。
-3. 两条路径都失败时，保留探测到的平台、已尝试的路径和错误，暂停需要 CLI 的操作。由用户提供匹配发布包、已有可执行路径或可信源码后再恢复。只有在用户要求时才下载或安装其他可执行文件。
-
 ## 安装失败后的恢复
 
-下面的示例用所选二进制的绝对路径调用。`"./local-skill"` 代表待使用的技能目录。
+通过[入口的版本检查](../SKILL.md#选择可执行文件)后，下面的示例用所选二进制的绝对路径调用。
+`"./local-skill"` 代表待使用的技能目录。
 按原操作保留 `--manifest PATH` 或 `--global`，以及项目安装所用的 Agent 或目标。优先按错误提示采取一项适用的操作。
 
 | 情况 | 回退操作 |

@@ -19,11 +19,13 @@ Windows PowerShell 用 `[System.Runtime.InteropServices.RuntimeInformation]::OSA
 | Windows / `X64` | `assets/Windows/X64/skill-bom.exe` |
 | macOS / `Darwin`、`arm64` | `assets/macOS/ARM64/skill-bom` |
 
-将匹配路径拼到本技能目录的绝对路径下，先运行 `--version`。POSIX shell 将该路径保存为
-`SKILL_BOM` 并用 `"$SKILL_BOM" --version`，PowerShell 保存为 `$SkillBom` 并用
-`& $SkillBom --version`。以下命令及参考中的 `skill-bom …` 都用这个绝对路径调用，
-在用户选定的项目或作用域内执行。没有匹配资产、文件缺失或验证失败时，按
-[CLI 启动失败](references/troubleshooting.md#cli-启动失败)检查 `PATH` 或从可信的本地源码锁定构建。
+只使用发布包中与当前平台匹配的二进制。将表中的相对路径拼到本技能目录的绝对路径下，
+先运行 `--version`。POSIX shell 将该路径保存为 `SKILL_BOM` 并用 `"$SKILL_BOM" --version`，
+PowerShell 保存为 `$SkillBom` 并用 `& $SkillBom --version`。
+没有匹配项、文件缺失或 `--version` 执行失败时，立即停止使用本技能。报告当前系统和架构，
+如有预期路径或错误，也一并报告。
+
+版本检查成功后，以下命令及参考中的 `skill-bom …` 都用这个绝对路径调用，在用户选定的项目或作用域内执行。
 
 ## 使用流程
 
@@ -81,4 +83,4 @@ Windows PowerShell 用 `[System.Runtime.InteropServices.RuntimeInformation]::OSA
 - 需要确认命令参数、安装或更新行为、锁定单个技能或解释 BOM 时，读[命令与工作流程](references/commands.md)。
 - 需要新增或排查声明、明确注册表映射、选定安装目标或解释文件字段时，读[配置与文件格式](references/configuration.md)。
 - 需要登录、切换来源账号、配置令牌或排查凭据及 TLS 时，读[身份验证](references/authentication.md)。
-- CLI 无法启动、命令失败、预览出现冲突或需要判断证据范围时，读[故障排查](references/troubleshooting.md)。
+- CLI 启动后命令失败、预览出现冲突或需要判断证据范围时，读[故障排查](references/troubleshooting.md)。
