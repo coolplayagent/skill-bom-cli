@@ -2,7 +2,7 @@
 name: skill-bom-cli
 description: 当用户要求执行、解释或排查 skill-bom 命令，或询问 Agent 技能依赖的安装、锁定、审计与登录时使用。覆盖校验 skills.toml、按 skills.lock 安装、固定单个本地技能的 skill.lock 并补齐依赖、选择项目或全局的 Agent 安装目录（如 Claude Code）、预览安装变更与冲突、检查已安装技能的偏差、区分升级与同步及离线安装、追溯依赖来源、从锁或安装记录导出 JSON/SPDX 物料清单，以及查看 AgentCenter 和 ClawHub 的登录状态或只注销某一来源。普通软件包依赖、容器镜像 SBOM 和单独编写 SKILL.md 不适用。
 metadata:
-  version: "0.0.8"
+  version: "0.0.9"
 ---
 
 # 技能依赖与物料清单命令行工具
