@@ -1,0 +1,31 @@
+skills/skill-bom-cli/skill.toml
+  s_bac48ad4f6b0b8::t_78319664d91434 5
+BUILD.bazel
+  s_bac48ad4f6b0b8::t_78319664d91434 14-15,26-27,37,65
+MODULE.bazel
+  s_bac48ad4f6b0b8::t_78319664d91434 1
+Cargo.toml
+  s_bac48ad4f6b0b8::t_78319664d91434 3
+skills/skill-bom-cli/SKILL.md
+  s_bac48ad4f6b0b8::t_78319664d91434 5
+Cargo.lock
+  s_bac48ad4f6b0b8::t_590468d84c8fa7 2438
+MODULE.bazel.lock
+  s_bac48ad4f6b0b8::t_8b2c4872e97c28 479,502-503
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6+huawei.4",
+  "base_commit_sha": "052e337d13faf35243ca1c2a6e9639a6aa67f605",
+  "prompts": {},
+  "sessions": {
+    "s_bac48ad4f6b0b8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23981-5234-74b1-b9af-8a2343808dc0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "l00798124 <liyanqi6@huawei.com>"
+    }
+  }
+}
