@@ -1,0 +1,18 @@
+docs/00-capability/README.md
+  h_4524d6dcc651a8 1-197
+docs/README.md
+  h_4524d6dcc651a8 5-9
+docs/SUMMARY.md
+  h_4524d6dcc651a8 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6+huawei.4",
+  "base_commit_sha": "aebe54b9796424d714cbc947d23e60f2c8e3dad2",
+  "prompts": {},
+  "humans": {
+    "h_4524d6dcc651a8": {
+      "author": "l00798124 <liyanqi6@huawei.com>"
+    }
+  }
+}

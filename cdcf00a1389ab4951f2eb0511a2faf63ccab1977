@@ -1,0 +1,47 @@
+src/interfaces.rs
+  s_c5b2dcc7bf76e2::t_3907fc12a99c8f 48-53,77-79
+skills/skill-bom-cli/references/commands.md
+  s_c5b2dcc7bf76e2::t_1ee7c51ceb6fd3 10,14,47-48,58-59,65-74
+src/application.rs
+  s_c5b2dcc7bf76e2::t_320e847c357031 26-28,31-45
+  s_c5b2dcc7bf76e2::t_3907fc12a99c8f 25,29-30,46-47,112,321
+tests/cli/local_install.rs
+  s_c5b2dcc7bf76e2::t_8e25e0e0567160 529-536,570-575
+  s_c5b2dcc7bf76e2::t_b8b39b127d7cf9 15-25,30,45-49,63-76,81-82,91,96-97,102-108,116-125,130-134,489,505,510,512,525-526,539-542,549-551,600-601
+  s_c5b2dcc7bf76e2::t_2e8314d95b483d 527-528,537,565-569,576-577
+  s_c5b2dcc7bf76e2::t_7267d6b4cb1184 26-29,31-44,50-62,77-80,83-90,92-95,98-101,109-115,126-129,490-504,538,543-548
+  s_c5b2dcc7bf76e2::t_6de81af3f8313b 14
+src/resolver.rs
+  s_c5b2dcc7bf76e2::t_b5ff4330fce610 280-288,290-296
+docs/02-user-guide/03-installation.md
+  s_c5b2dcc7bf76e2::t_1ee7c51ceb6fd3 27-28,33,35-38
+docs/03-reference/02-file-formats.md
+  s_c5b2dcc7bf76e2::t_1ee7c51ceb6fd3 7-8,18
+skills/skill-bom-cli/SKILL.md
+  s_c5b2dcc7bf76e2::t_1ee7c51ceb6fd3 38-43
+codespec/requirements/skill-bom-cli.md
+  s_c5b2dcc7bf76e2::t_1ee7c51ceb6fd3 34
+codespec/test/skill-bom-cli.md
+  s_c5b2dcc7bf76e2::t_1ee7c51ceb6fd3 26
+src/application/local.rs
+  s_c5b2dcc7bf76e2::t_b5ff4330fce610 1,15-16,22-24,28,89-95,102-129,137-143,193-206,271-279,304-308,315-318,325-337,341-348,354-382,385,392,400-403
+  s_c5b2dcc7bf76e2::t_320e847c357031 7-11,17-21,96-101,130-136,309-314,319-324,338-340,349-353,383-384,386-391,393-399
+docs/03-reference/01-commands.md
+  s_c5b2dcc7bf76e2::t_1ee7c51ceb6fd3 7,11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6+huawei.4",
+  "base_commit_sha": "cdcf00a1389ab4951f2eb0511a2faf63ccab1977",
+  "prompts": {},
+  "sessions": {
+    "s_c5b2dcc7bf76e2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22f27-7da2-74a2-8a76-3c3045df8112",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "l00798124 <liyanqi6@huawei.com>"
+    }
+  }
+}

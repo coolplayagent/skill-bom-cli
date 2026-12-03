@@ -1,0 +1,28 @@
+skills/skill-bom-cli/references/troubleshooting.md
+  s_bac48ad4f6b0b8::t_5744084f444037 23,27
+  s_bac48ad4f6b0b8::t_5fbcc18a70d671 1,3-5,7-20,22,24-26,28-50
+skills/skill-bom-cli/references/configuration.md
+  s_bac48ad4f6b0b8::t_fc1f9211ecc332 1,3-5,7,29-33,35,37,41,51-100,102-105,107,109,111-114
+skills/skill-bom-cli/references/authentication.md
+  s_bac48ad4f6b0b8::t_5fbcc18a70d671 1,3-6,8,15-16,18-19,21,30-34,36,38-40,42-44,46-47,51-56
+skills/skill-bom-cli/SKILL.md
+  s_bac48ad4f6b0b8::t_4b0c3aa23eff9d 10-28,59-61,63,75-77,79,81-84
+skills/skill-bom-cli/references/commands.md
+  s_bac48ad4f6b0b8::t_fc1f9211ecc332 1,3,5,7-27,37-40,42,51-69,77-79,81-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6+huawei.4",
+  "base_commit_sha": "4c7b4d4960df03ab04dee4022da125dcfcd9046c",
+  "prompts": {},
+  "sessions": {
+    "s_bac48ad4f6b0b8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23981-5234-74b1-b9af-8a2343808dc0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "l00798124 <liyanqi6@huawei.com>"
+    }
+  }
+}

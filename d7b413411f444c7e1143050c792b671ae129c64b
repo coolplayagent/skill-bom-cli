@@ -1,0 +1,68 @@
+src/installer.rs
+  s_c5b2dcc7bf76e2::t_d81bf74e37da5c 9-14,22-23,96-101,109,310,316-337,341-347,383,400,403,422-423,425-426,428-429,463
+  s_c5b2dcc7bf76e2::t_aaff2da2278409 348-361,373
+  s_c5b2dcc7bf76e2::t_92310ef5c50aac 181-184
+tests/quality.rs
+  s_c5b2dcc7bf76e2::t_d0e0b322c0288e 196
+src/installer/local.rs
+  s_c5b2dcc7bf76e2::t_d81bf74e37da5c 23-26,30-37,40-42,77-81,115-130,134-136,143-145,150-153,162-165,170-173,177-183,189-200
+  s_c5b2dcc7bf76e2::t_f22a2a943016e5 1,3-5,7-22,27-29,38,45-46,48-49,55-75,83-100,105-114,131-133,137,141,147-149,154-161,166,174-176,184-188,201-202,204-217,219-222
+  s_c5b2dcc7bf76e2::t_afcc639173a7ac 218
+  s_c5b2dcc7bf76e2::t_92310ef5c50aac 2,6,39,138-140,142,167-169,203
+  s_c5b2dcc7bf76e2::t_a8a6940ee3c69b 43-44,47,50-54,76,82,101-104,146
+src/interfaces.rs
+  s_c5b2dcc7bf76e2::t_da83ee34f2ac18 67-76
+codespec/test/skill-bom-cli.md
+  s_c5b2dcc7bf76e2::t_0d3a75d3640100 26
+skills/skill-bom-cli/references/commands.md
+  s_c5b2dcc7bf76e2::t_0d3a75d3640100 14,42-60
+src/application.rs
+  s_c5b2dcc7bf76e2::t_d81bf74e37da5c 8-10,25-32,306-309
+tests/skills.rs
+  s_c5b2dcc7bf76e2::t_899a6cf3b19423 326
+src/application/local.rs
+  s_c5b2dcc7bf76e2::t_d81bf74e37da5c 65-70,99-104,155-163,165-173
+  s_c5b2dcc7bf76e2::t_a8a6940ee3c69b 1-53,55,61-64,71-98,105-133,174-192
+  s_c5b2dcc7bf76e2::t_afcc639173a7ac 54,56-60,134-154,164
+codespec/requirements/skill-bom-cli.md
+  s_c5b2dcc7bf76e2::t_0d3a75d3640100 34,36
+docs/02-user-guide/03-installation.md
+  s_c5b2dcc7bf76e2::t_0d3a75d3640100 22-34
+src/config.rs
+  s_c5b2dcc7bf76e2::t_da83ee34f2ac18 391,410-415
+  s_c5b2dcc7bf76e2::t_0f648f27cf95a4 416
+BUILD.bazel
+  s_c5b2dcc7bf76e2::t_da83ee34f2ac18 24
+  s_c5b2dcc7bf76e2::t_b898b7491716be 6,68
+tests/cli.rs
+  s_c5b2dcc7bf76e2::t_aaff2da2278409 441,457-482
+  s_c5b2dcc7bf76e2::t_ec2387ab17f330 192
+  s_c5b2dcc7bf76e2::t_e3ad3fcdf2b1b2 180,182,253-255
+  s_c5b2dcc7bf76e2::t_a1e4ce92ebaa00 10,13-44,46-55,62-68,74,81-82,90-103,108-115,120,123-125,135,142-149,159-160,167-179,181,193-194,199,204-208,225-226,233-235,240-241,260
+  s_c5b2dcc7bf76e2::t_0d3a75d3640100 45,56-61,69-73,75-80,83-89,104-107,116-119,121-122,126-134,136-141,150-158,161-166,183-191,195-198,200-203,209-224,227-232,236-239,242-252,256-259
+  s_c5b2dcc7bf76e2::t_e2cc93ce7fba57 293-296,298-299
+src/domain.rs
+  s_c5b2dcc7bf76e2::t_899a6cf3b19423 335
+docs/03-reference/01-commands.md
+  s_c5b2dcc7bf76e2::t_0d3a75d3640100 11,26-27
+src/resolver.rs
+  s_c5b2dcc7bf76e2::t_da83ee34f2ac18 115
+schemas/installed.schema.json
+  s_c5b2dcc7bf76e2::t_ed16bd08a5cc68 205-223,489-494
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6+huawei.4",
+  "base_commit_sha": "d7b413411f444c7e1143050c792b671ae129c64b",
+  "prompts": {},
+  "sessions": {
+    "s_c5b2dcc7bf76e2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22f27-7da2-74a2-8a76-3c3045df8112",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "l00798124 <liyanqi6@huawei.com>"
+    }
+  }
+}

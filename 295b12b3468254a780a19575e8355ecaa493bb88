@@ -1,0 +1,53 @@
+src/store.rs
+  s_c5b2dcc7bf76e2::t_cea9dca12901da 9-14
+src/installer.rs
+  s_c5b2dcc7bf76e2::t_cea9dca12901da 32-38,156,158,181-185,188,190-193,195,222,224,231-233,235-241,272,419,465-466,516
+  s_c5b2dcc7bf76e2::t_915dfba6751eca 194,227-230,234,242
+  s_c5b2dcc7bf76e2::t_d194a90a412d87 225-226
+skills/skill-bom-cli/references/commands.md
+  s_c5b2dcc7bf76e2::t_02880fb957ef3b 75-78
+docs/02-user-guide/03-installation.md
+  s_c5b2dcc7bf76e2::t_94fc68644f7842 31,38-40
+src/bom.rs
+  s_c5b2dcc7bf76e2::t_520b679a8fb40b 112-123
+skills/skill-bom-cli/SKILL.md
+  s_c5b2dcc7bf76e2::t_94fc68644f7842 38-46
+tests/transactions.rs
+  s_c5b2dcc7bf76e2::t_d194a90a412d87 130-134,150-157,186-190
+  s_c5b2dcc7bf76e2::t_37eb6b970d8916 135-142,146,148-149,158,160,192
+  s_c5b2dcc7bf76e2::t_02880fb957ef3b 121-129,143-145,147,159,161-185,191,193-194
+codespec/test/skill-bom-cli.md
+  s_c5b2dcc7bf76e2::t_37eb6b970d8916 20,26
+src/installer/local.rs
+  s_c5b2dcc7bf76e2::t_915dfba6751eca 110,268,322,342,362
+  s_c5b2dcc7bf76e2::t_d194a90a412d87 121-126
+  s_c5b2dcc7bf76e2::t_2214f97b3e5eab 359-361,363
+  s_c5b2dcc7bf76e2::t_520b679a8fb40b 2,107,113,120,259,303,317,323,345
+tests/cli/local_install.rs
+  s_c5b2dcc7bf76e2::t_2214f97b3e5eab 154-157,370-375
+  s_c5b2dcc7bf76e2::t_3267a28b2c1ba6 1,139-153,158-162,175,179-180,193-212,214-220,351-369,377
+  s_c5b2dcc7bf76e2::t_d194a90a412d87 167-172
+  s_c5b2dcc7bf76e2::t_02880fb957ef3b 163-166,173-174
+src/application/local.rs
+  s_c5b2dcc7bf76e2::t_520b679a8fb40b 253,293-301,303-316
+src/sources/mod.rs
+  s_c5b2dcc7bf76e2::t_cea9dca12901da 28,44,47-60,203
+codespec/requirements/skill-bom-cli.md
+  s_c5b2dcc7bf76e2::t_37eb6b970d8916 24,34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6+huawei.4",
+  "base_commit_sha": "295b12b3468254a780a19575e8355ecaa493bb88",
+  "prompts": {},
+  "sessions": {
+    "s_c5b2dcc7bf76e2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22f27-7da2-74a2-8a76-3c3045df8112",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "l00798124 <liyanqi6@huawei.com>"
+    }
+  }
+}

@@ -1,0 +1,46 @@
+codespec/requirements/skill-bom-cli.md
+  s_c5b2dcc7bf76e2::t_3e9d648ef026d7 15
+src/config/package.rs
+  s_c5b2dcc7bf76e2::t_02997e7159e616 30
+src/config/skill_sources.rs
+  s_c5b2dcc7bf76e2::t_b2c1a636890a21 34-37,50-54,68,89-95
+  s_c5b2dcc7bf76e2::t_02997e7159e616 1-18,20-33,38-39,41-49,55-67,70-71,73-75,77-88,96-107
+  s_c5b2dcc7bf76e2::t_60d1a196ed308a 19,40,69,72,76
+src/config.rs
+  s_c5b2dcc7bf76e2::t_02997e7159e616 10-12,53-54,104
+src/sources/mod.rs
+  s_c5b2dcc7bf76e2::t_b2c1a636890a21 225-229,233,236-253,255,259-261,265
+tests/skills.rs
+  s_c5b2dcc7bf76e2::t_b2c1a636890a21 248-251,257-260,263-268,270-272,279-282,287-291
+  s_c5b2dcc7bf76e2::t_8d5d2d6f66a3ca 18,59-62,241-247,252-256,261-262,269,273-278,283-286
+  s_c5b2dcc7bf76e2::t_cd8d4d5277e80e 292-293
+docs/02-user-guide/01-declarations.md
+  s_c5b2dcc7bf76e2::t_3e9d648ef026d7 29,37,39,55,70-71,73-74
+  s_c5b2dcc7bf76e2::t_6694510d7946ae 38,40-54,56-69,72
+codespec/test/skill-bom-cli.md
+  s_c5b2dcc7bf76e2::t_3e9d648ef026d7 11
+src/config/skill.rs
+  s_c5b2dcc7bf76e2::t_02997e7159e616 94-99
+src/domain/skill.rs
+  s_c5b2dcc7bf76e2::t_02997e7159e616 64,70-91
+tests/cli.rs
+  s_c5b2dcc7bf76e2::t_b2f32a61e4dacb 132-223
+schemas/manifest.schema.json
+  s_c5b2dcc7bf76e2::t_7637b5af86a947 137-158,226-231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6+huawei.4",
+  "base_commit_sha": "cace117e190f3d06257826e6e87339339464a4f0",
+  "prompts": {},
+  "sessions": {
+    "s_c5b2dcc7bf76e2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22f27-7da2-74a2-8a76-3c3045df8112",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "l00798124 <liyanqi6@huawei.com>"
+    }
+  }
+}
