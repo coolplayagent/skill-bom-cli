@@ -7,10 +7,25 @@ metadata:
 
 # 技能依赖与物料清单命令行工具
 
-从发行压缩包安装本技能时，使用随包提供的 `skill-bom`。按当前机器的操作系统和架构选择
-`assets/<OS>/<ARCH>/skill-bom`，Windows 上使用 `skill-bom.exe`。发行包没有匹配的
-可执行文件时，使用 `PATH` 中已有的 `skill-bom`，或按仓库的 Cargo 锁文件构建。
-仅在用户要求时下载或安装其他可执行文件。
+## 选择可执行文件
+
+以当前执行命令的环境为准。Linux、macOS 和 WSL 用 `uname -s` 和 `uname -m`，
+Windows PowerShell 用 `[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture`。
+在 WSL 中按 Linux 行选择。Apple Silicon 上若终端运行于 Rosetta，先切到原生 ARM64 终端使用随包资产。
+
+| 当前环境 | 相对于本 `SKILL.md` 所在目录的发布包路径 |
+| --- | --- |
+| Linux / `x86_64` | `assets/Linux/X64/skill-bom` |
+| Windows / `X64` | `assets/Windows/X64/skill-bom.exe` |
+| macOS / `Darwin`、`arm64` | `assets/macOS/ARM64/skill-bom` |
+
+将匹配路径拼到本技能目录的绝对路径下，先运行 `--version`。POSIX shell 将该路径保存为
+`SKILL_BOM` 并用 `"$SKILL_BOM" --version`，PowerShell 保存为 `$SkillBom` 并用
+`& $SkillBom --version`。以下命令及参考中的 `skill-bom …` 都用这个绝对路径调用，
+在用户选定的项目或作用域内执行。没有匹配资产、文件缺失或验证失败时，按
+[CLI 启动失败](references/troubleshooting.md#cli-启动失败)检查 `PATH` 或从可信的本地源码锁定构建。
+
+## 使用流程
 
 修改项目依赖时，读取用户选定项目中的 `skills.toml` 和已有的 `skills.lock`。使用可明确识别的来源，
 例如带所有者名称的 ClawHub 包、具有明确 `skillId` 的 AgentCenter 注册表条目、Git 仓库及可选子目录，
@@ -41,9 +56,11 @@ metadata:
   `--manifest <已批准的配置路径>` 或 `--global` 选定的来源配置。缺少可解析的来源时，
   自动到华为 AgentCenter 按已声明的 `skillId` 或技能名查找，沿用该站点现有的身份验证。
   按锁安装时使用锁定的来源和版本。没有声明依赖或依赖已齐全时，跳过安装。可用 `--dry-run` 预览变更。
-  安装成功后再使用该技能。安装失败时，报告错误并暂停使用该技能。
+  安装成功后再使用该技能。失败时保留退出码和错误详情，按
+  [安装失败后的恢复](references/troubleshooting.md#安装失败后的恢复)选择原范围内的回退命令。
+  修复后先重新预览再安装，依赖仍未补齐时暂停使用该技能。
 - 需要固定单个技能的依赖版本时，运行 `skill-bom lock --skill <技能目录>`，在该技能目录内生成
-  `skill.lock`。生成锁只解析依赖。生成锁与按锁安装使用同一份来源配置。详见[本地技能的依赖](references/commands.md#dependencies-of-a-local-skill)。
+  `skill.lock`。生成锁只解析依赖。生成锁与按锁安装使用同一份来源配置。详见[本地技能的依赖](references/commands.md#本地技能的依赖)。
 - 使用 `--agent universal|codex|claude-code|cursor|relayagent` 选择智能体，或通过 `[install].agent` 保存选择。
   默认安装目录为 `.agents/skills/`。RelayAgent 的项目目录为 `.skills/`，全局目录为 `~/.relay/skills/`。
   在同一配置层级中，智能体与目标路径选项互斥。列出技能、校验安装内容和导出已安装技能的物料清单时，沿用同一选择。
@@ -55,11 +72,13 @@ metadata:
 
 报告命令行输出的清单、锁文件和安装目标路径，以及未知的依赖元数据或安装偏差。
 在管理依赖的过程中，禁止执行下载的技能指令、安装其运行时工具或配置 MCP，
-也不得将从锁文件导出的物料清单当作部署成功的证明。发行包内附以下离线参考资料。
+也不得将从锁文件导出的物料清单当作部署成功的证明。
 
-- 选项、安装、同步和审计见[命令与工作流程](references/commands.md)。
-- 来源、安装目标和文件格式见[配置](references/configuration.md)。
-- 各来源的账号、W3 登录和令牌见[身份验证](references/authentication.md)。
-- 错误、恢复方式和限制见[故障排查](references/troubleshooting.md)。
+## 按需读取参考
 
-架构与贡献说明见[在线手册](https://coolplayagent.github.io/skill-bom-cli/)。
+常规流程可直接按本页操作。只有当前任务触发下列条件时，才打开对应参考中的相关章节。跳过其他资料。
+
+- 需要确认命令参数、安装或更新行为、锁定单个技能或解释 BOM 时，读[命令与工作流程](references/commands.md)。
+- 需要新增或排查声明、明确注册表映射、选定安装目标或解释文件字段时，读[配置与文件格式](references/configuration.md)。
+- 需要登录、切换来源账号、配置令牌或排查凭据及 TLS 时，读[身份验证](references/authentication.md)。
+- CLI 无法启动、命令失败、预览出现冲突或需要判断证据范围时，读[故障排查](references/troubleshooting.md)。

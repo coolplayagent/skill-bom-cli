@@ -1,12 +1,10 @@
-# Configuration and files
+# 配置与文件格式
 
-`skills.toml` declares project dependencies. `skill.toml` describes a Skill's
-package identity and dependencies. The generated `skills.lock` records exact
-source identities, selected versions/revisions, dependency edges and hashes.
-Use `schema manifest|package|lock|installed|bom|error` for machine-readable formats.
-Never put passwords or tokens in declarations, locks, BOMs or Skill content.
+`skills.toml` 声明项目根依赖、注册表和安装目标。`skill.toml` 描述发布者的技能包和依赖。
+使用 `skill-bom schema manifest|package|lock|installed|bom|error` 查看机器可读格式。
+凭据通过[身份验证](authentication.md)管理，声明、锁、BOM 和技能内容只保存非秘密数据。
 
-## Registry example
+## 注册表和项目声明
 
 ```toml
 schema_version = 1
@@ -28,19 +26,19 @@ package = "explicit-skill-id"
 version = "=1.2.3"
 ```
 
-Replace the example skillId/version with verified service identifiers. A ClawHub
-registry uses `kind = "clawhub"`, its HTTPS URL and an owner-qualified
-`package = "@owner/slug"`. Registry aliases are declared at the root. A nonempty
-`token_env` overrides that origin's saved [account](authentication.md); the value
-in TOML is an environment variable name, never the token.
+AgentCenter 的 `package` 使用已确认的稳定 `skillId`。ZIP 可在根目录或唯一顶层目录提供 `SKILL.md`，也可用 `subdir` 明确选择包根。
+新锁只能选择详情接口报告的最新 SemVer。已有锁可按归档摘要复核精确版本。
+ClawHub 注册表使用 `kind = "clawhub"`、HTTPS URL 和带所有者的 `package = "@owner/slug"`。ClawHub 的 `tag` 被解析为具体版本或固定提交，不支持 `subdir`。
+在根声明的 `[registries]` 中定义别名，传递依赖也使用该配置。
+`token_env` 只填写环境变量名，非空值优先于该来源的本地保存账号。
 
-## Other sources
+## Git 与 HTTPS 归档
 
-Each dependency selects exactly one of `registry`, `git` or `url`:
+每个依赖从 `registry`、`git` 和 `url` 中选择一种来源。
 
 ```toml
 [dependencies.git-example]
-git = "https://github.com/example/skills.git"
+git = "https://git.example.org/team/skills.git"
 rev = "0123456789abcdef0123456789abcdef01234567"
 subdir = "git-example"
 
@@ -50,25 +48,67 @@ version = "=1.0.0"
 sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 ```
 
-These are illustrative identities and checksums; obtain real values before use.
-Git supports HTTPS/SSH, exact commits and configured tags; its credentials remain
-with Git. HTTPS ZIP/tar.gz archives require an exact version and SHA-256. Set
-`subdir` explicitly when the Skill is below the archive/repository root.
+示例标识和校验值须换成真实值。Git 来源接受 HTTPS 或 SSH，凭据由 Git 管理。
+`rev` 可指定提交、tag 或分支，工具会锁定到完整提交。也可用 `version` 按 tag 解析 SemVer，默认 `tag_pattern = "v{version}"`。`version` 和 `rev` 互斥。
+HTTPS ZIP 或 tar.gz 需要精确版本和 SHA-256。对 Git 和普通归档，用 `subdir` 指定非根包目录。
 
-Every selected package root needs an exact `SKILL.md` with valid Agent Skills
-`name` and `description`. Names must match the directory; resources and client
-extensions are preserved unchanged. `skill.toml` provides dependency metadata;
-without it, dependency completeness remains unknown.
+## 技能依赖声明
 
-## Installation targets
+每个包根必须有精确命名的 `SKILL.md`，其中 `name` 和 `description` 须符合 Agent Skills 规范。标准名称与目录名一致。客户端扩展及附带资源会原样保留。
+`skill.toml` 中的 `[package]` 描述身份、许可证等信息，`[dependencies.<alias>]` 声明直接依赖，也可改用 `SKILL.md` 的 YAML 声明。
 
-The default universal/Codex project and user targets are `.agents/skills`.
-Claude Code uses `.claude/skills`, Cursor `.cursor/skills`, and RelayAgent project
-`.skills` / user `~/.relay/skills`. `--global` selects the user scope.
-`--agent` and `--target` conflict at the same layer, as do `install.agent` and
-`install.target`. CLI selection overrides the manifest. Keep explicit legacy
-targets until the user requests a change.
+```yaml
+---
+name: document-workflow
+description: 解析文档并生成摘要。
+metadata:
+  version: "1.2.0"
+  dependencies:
+    skills:
+      - name: document-parser
+        version: ">=1.2.0"
+---
+```
 
-`SKILL_BOM_HOME` isolates configuration, cache and user-scope Agent paths for
-testing. It does not provide a plaintext alternative to the system keyring.
-See [commands](commands.md) for deployment and audit workflows.
+```toml
+[registries.hub]
+kind = "clawhub"
+url = "https://clawhub.ai"
+
+[skill_sources.document-parser]
+registry = "hub"
+package = "@team/document-parser"
+```
+
+YAML 依赖的 `name` 须与解析到的 `SKILL.md` 一致。`[skill_sources]` 映射可供直接和传递依赖共用。
+本地技能的 `lock --skill` 和 `install-deps` 优先使用明确的来源与用户选定的来源映射。缺少来源时，默认查询华为 AgentCenter，
+优先用已声明的 `package` 作为 `skillId`，否则用依赖名。若注册表别名未配置，声明提供有效的 `skillId` 和 SemVer 约束时也可使用这个默认来源。
+
+有 `skill.toml` 时，完整 SemVer 版本须来自 `metadata.version` 或 `[package].version`，两处都填时须一致。
+只用 YAML 声明依赖时可省略包自身版本。YAML 的 `metadata.version` 使用字符串。
+同时提供非空 TOML 和 YAML 依赖列表时，双方的名称、来源身份及解析后的版本约束须一致，否则报 `DEPENDENCY_DECLARATION_CONFLICT`。
+`skills: []` 显式表示无依赖。没有声明时，依赖完整性为未知。只有确知依赖时，才在根声明的 `[[package_metadata]]` 中按精确来源和版本补充，可用 `complete = true` 标记完整。
+已有上游依赖声明的包不能使用补充声明。用 `--strict-metadata` 拒绝未知依赖元数据。
+
+## 安装目标与作用域
+
+| Agent | 项目目录，相对于项目声明 | 用户全局目录 |
+| --- | --- | --- |
+| `universal`（默认）、`codex` | `.agents/skills/` | `~/.agents/skills/` |
+| `claude-code` | `.claude/skills/` | `~/.claude/skills/` |
+| `cursor` | `.cursor/skills/` | `~/.cursor/skills/` |
+| `relayagent` | `.skills/` | `~/.relay/skills/` |
+
+`--manifest PATH` 选定项目声明。`--global` 选择全局声明、锁和用户目标。预设可用 `--agent` 或 `[install].agent`。
+同一层的 Agent 与目标互斥，命令行优先于声明，最后使用默认预设。`--target` 相对于调用目录，`[install].target` 相对于声明文件。
+用 `--target` 或 `install.target` 继续管理既有自定义目录。只改调用参数不会修改声明或锁；若改了声明，校验后重新锁定。
+一次调用只选一个目标。`list`、`verify` 和安装视图 BOM 沿用安装时的选择。本地技能的安装目标由其父目录决定。
+
+`SKILL_BOM_HOME` 可隔离测试的配置、缓存和全局安装路径，Agent 用户目录位于其中的 `home/`。系统凭据仍由密钥环保存，隔离路径不代表真实 Agent 会扫描它。
+
+## 锁文件、摘要与安装记录
+
+- `skills.lock` 是稳定排序的 JSON，记录格式及解析语义版本、声明摘要、精确版本或提交、依赖边、来源证据、文件清单和部署目录。未知的锁主版本不会自动降级。
+- `skill.lock` 使用同一 Schema，范围为与它同级的本地技能，记录有效依赖声明摘要与完整锁定图。
+- `.skill-bom/state.json` 保存目标所有权以及已部署的包。同一级的本地技能共享安装记录。事务相关文件也在目标的 `.skill-bom/` 内。
+- `skill-tree-sha256-v1` 对排序后的相对路径、文件长度和文件 SHA-256 进行固定编码，时间戳和压缩方式不参与。归档 SHA-256、上游摘要与本地内容树摘要的证据范围不同。AgentCenter 归档摘要证明本次取得的字节，服务端签名和逐文件摘要需独立证据。
