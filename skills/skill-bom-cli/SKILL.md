@@ -11,7 +11,7 @@ metadata:
 
 以当前执行命令的环境为准。Linux、macOS 和 WSL 用 `uname -s` 和 `uname -m`，
 Windows PowerShell 用 `[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture`。
-在 WSL 中按 Linux 行选择。Apple Silicon 上若终端运行于 Rosetta，先切到原生 ARM64 终端使用随包资产。
+在 WSL 中按 Linux 行选择。macOS 随包资产面向原生 ARM64，Rosetta 下报告的 `x86_64` 没有匹配项。
 
 | 当前环境 | 相对于本 `SKILL.md` 所在目录的发布包路径 |
 | --- | --- |
